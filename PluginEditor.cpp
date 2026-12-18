@@ -1,5 +1,4 @@
 #include "PluginEditor.h"
-#include "NineHandsStatusText.h"
 #include "BinaryData.h"
 
 using namespace juce;
@@ -8,113 +7,120 @@ using namespace ssui;
 static double nowMs() { return Time::getMillisecondCounterHiRes(); }
 static Image png (const void* d, int n) { return ImageCache::getFromMemory (d, n); }
 static const String dot = String::fromUTF8 ("  \xc2\xb7  ");
+#define IMG(n) png (BinaryData::n, BinaryData::n##Size)
 
 namespace col
 {
     const Colour green (0xff46c860), greenDim (0xff2c8a3f), text (0xffeef1f3), dim (0xff8f9693), faint (0xff4e5352),
                  boxOn (0xff565a5a), boxOff (0xff1e1f20), edgeOn (0xffd6dad6), edgeOff (0xff4e5050), wireOn (0xffd6dad6), wireOff (0xff4a4c4c),
-                 pill (0xff323536), pillOn (0xff38a050), header (0xff161718), btn (0xff2e3032), btnHi (0xff3a3d40), amber (0xffffb347),
-                 blue (0xff46aae6), orange (0xffe6783c), red (0xffe0463c), vuGlow (0xff9cf0b0);
+                 pill (0xff323536), pillOn (0xff38a050), red (0xffff2a3c), label (0xffc4cac6);
     const Colour accent (0xff46c860);        // couleur de la pédale (pastille des menus)
 }
 
-//==============================================================================
-//  Inverseur POWER
-//==============================================================================
-Toggle::Toggle (SpaceSonarEditor& e, RangedAudioParameter& p, Image strip)
-    : ed (e), param (p), att (p, [this] (float v) { const bool o = v > 0.5f; if (o != on) { on = o; mid = 2; repaint(); } }, nullptr)
+namespace geo   // repère de la maquette (manifest.json)
 {
-    const int fh = strip.getHeight() / 3;
-    for (int i = 0; i < 3; ++i) frames[i] = strip.getClippedImage ({ 0, i * fh, strip.getWidth(), fh });
-    att.sendInitialUpdate();
-    mid = 0;
-    startTimerHz (30);
+    const Rectangle<float> presetScreen (1478, 152, 644, 59);
+    const Point<float> needlePivot (621, 780), needleSpritePivot (5.0f, 320.7f), shadowSpritePivot (21.0f, 336.7f);
+    const Rectangle<float> needleClip (421, 373, 400, 266);          // fond noir de la vitre, arrêt juste au-dessus du biseau du bas
+    struct Bar { Rectangle<float> slot; Point<float> peak; };
+    const Bar bars[4] = { { { 943.69f, 381.03f, 15, 209.42f }, { 944.89f, 366.84f } }, { { 969.01f, 381.03f, 15, 209.42f }, { 970.21f, 366.84f } },
+                          { { 1033.99f, 381.03f, 15, 209.42f }, { 1035.19f, 366.84f } }, { { 1059.31f, 381.03f, 15, 209.42f }, { 1060.51f, 366.84f } } };
+    const Point<float> ledPeak (233, 562.86f), ledStack (3064, 562.86f), ledPower (3306, 562.86f);
+    const Rectangle<float> vuArea (405, 355, 690, 300);
 }
 
-bool Toggle::hitTest (int x, int y) { return getLocalBounds().toFloat().reduced (getWidth() * 0.25f, getHeight() * 0.1f).contains ((float) x, (float) y); }
-
-void Toggle::paint (Graphics& g)
+//==============================================================================
+//  Interrupteur rectangulaire
+//==============================================================================
+RectSwitch::RectSwitch (SpaceSonarEditor& e, Rectangle<float> r, std::vector<Image> images, std::function<int()> g, std::function<void (int)> s, String paramId)
+    : rect (r), ed (e), imgs (std::move (images)), get (std::move (g)), set (std::move (s)), pid (std::move (paramId))
 {
-    const int i = mid > 0 ? 1 : on ? 0 : 2;
-    g.setImageResamplingQuality (Graphics::highResamplingQuality);
-    g.drawImage (shown[i].isValid() ? shown[i] : frames[i], getLocalBounds().toFloat());
+    shown.resize (imgs.size());
+    setMouseCursor (MouseCursor::PointingHandCursor);
 }
 
-void Toggle::rescale (float phys)
+void RectSwitch::place() { setBounds (rect.transformedBy (AffineTransform::scale (ed.k())).toNearestInt()); }
+
+void RectSwitch::rescale (float phys)
 {
-    const int w = roundToInt ((float) getWidth() * phys), h = roundToInt ((float) getHeight() * phys);
-    for (int i = 0; i < 3; ++i) shown[i] = nh::downscale (frames[i], w, h);
+    for (size_t i = 0; i < imgs.size(); ++i) shown[i] = nh::downscale (imgs[i], roundToInt ((float) getWidth() * phys), roundToInt ((float) getHeight() * phys));
     repaint();
 }
 
-void Toggle::mouseDown (const MouseEvent& e)
+void RectSwitch::paint (Graphics& g)
 {
-    if (e.mods.isPopupMenu()) { ed.showParamMenu ("power"); return; }
-    att.setValueAsCompleteGesture (on ? 0.0f : 1.0f);
-}
-
-void Toggle::timerCallback() { if (mid > 0 && --mid == 0) repaint(); }       // position du milieu ~55 ms pendant la bascule
-
-//==============================================================================
-//  Glissière
-//==============================================================================
-Slide::Slide (SpaceSonarEditor& e, RangedAudioParameter& p, Image k, std::vector<float> x, std::vector<float> v, float yy)
-    : xs (std::move (x)), values (std::move (v)), y (yy), ed (e), param (p), knob (std::move (k)),
-      att (p, [this] (float val) { cur = val; repaint(); }, nullptr)
-{
-    att.sendInitialUpdate();
-}
-
-int Slide::position() const
-{
-    int best = 0;
-    for (int i = 1; i < (int) values.size(); ++i) if (std::abs (values[(size_t) i] - cur) < std::abs (values[(size_t) best] - cur)) best = i;
-    return best;
-}
-
-void Slide::place()
-{
-    const auto r = Rectangle<float> (xs.front() - 22, y - 22, xs.back() - xs.front() + 44, 44).transformedBy (SpaceSonarEditor::fac());
-    setBounds (r.transformedBy (AffineTransform::scale (ed.k())).toNearestInt());
-}
-
-int Slide::nearest (float unitX) const
-{
-    int best = 0;
-    for (int i = 1; i < (int) xs.size(); ++i) if (std::abs (xs[(size_t) i] - unitX) < std::abs (xs[(size_t) best] - unitX)) best = i;
-    return best;
-}
-
-void Slide::setPos (int i) { if (i != position()) att.setValueAsCompleteGesture (values[(size_t) i]); }
-
-// bouton de la photo : 261 x 214 px pour une cavité de 26 unités de haut, centre du bouton à 133,5 px du bord gauche
-Rectangle<float> Slide::knobRect (float x) const
-{
-    const float s = ed.k() * ssl::kFS;
-    constexpr float su = 26.0f / 214.0f;
-    return { (x - xs.front() + 22 - 133.5f * su) * s, (22 - 13) * s, 261.0f * su * s, 26 * s };
-}
-
-void Slide::paint (Graphics& g)
-{
+    const int i = jlimit (0, (int) imgs.size() - 1, get());
+    last = i;
     g.setImageResamplingQuality (Graphics::highResamplingQuality);
-    g.drawImage (shown.isValid() ? shown : knob, knobRect (xs[(size_t) position()]));
+    g.drawImage (shown[(size_t) i].isValid() ? shown[(size_t) i] : imgs[(size_t) i], getLocalBounds().toFloat());
 }
 
-void Slide::rescale (float phys)
+int RectSwitch::posAt (float x) const { return jlimit (0, (int) imgs.size() - 1, (int) (x / (float) jmax (1, getWidth()) * (float) imgs.size())); }
+
+void RectSwitch::mouseDown (const MouseEvent& e)
 {
-    const auto r = knobRect (xs.front());
-    shown = nh::downscale (knob, roundToInt (r.getWidth() * phys), roundToInt (r.getHeight() * phys));
+    if (e.mods.isPopupMenu()) { if (pid.isNotEmpty()) ed.showParamMenu (pid); else ed.showContextMenu(); return; }
+    const int n = (int) imgs.size(), cur = get();
+    const int p = n == 2 ? 1 - cur : posAt (e.position.x);
+    if (p != cur) { set (p); repaint(); }
+}
+
+void RectSwitch::mouseDrag (const MouseEvent& e)
+{
+    if (e.mods.isPopupMenu() || imgs.size() < 3) return;
+    const int p = posAt (e.position.x);
+    if (p != get()) { set (p); repaint(); }
+}
+
+//==============================================================================
+//  Inverseur à levier
+//==============================================================================
+LeverToggle::LeverToggle (SpaceSonarEditor& e, Point<float> centre, Image on, Point<float> onTL, Image off, Point<float> offTL,
+                          std::function<bool()> g, std::function<void (bool)> s, String paramId)
+    : ed (e), c (centre), imOn (std::move (on)), imOff (std::move (off)), get (std::move (g)), set (std::move (s)), pid (std::move (paramId))
+{
+    rOn  = Rectangle<float> (onTL.x, onTL.y, (float) imOn.getWidth(), (float) imOn.getHeight());
+    rOff = Rectangle<float> (offTL.x, offTL.y, (float) imOff.getWidth(), (float) imOff.getHeight());
+    all = rOn.getUnion (rOff).expanded (2);
+    setMouseCursor (MouseCursor::PointingHandCursor);
+}
+
+void LeverToggle::place() { setBounds (all.transformedBy (AffineTransform::scale (ed.k())).getSmallestIntegerContainer()); }
+
+Rectangle<float> LeverToggle::local (Rectangle<float> u) const
+{
+    const float s = ed.k();
+    return u.transformedBy (AffineTransform::scale (s)).translated (-(float) getX(), -(float) getY());
+}
+
+void LeverToggle::rescale (float phys)
+{
+    const auto a = local (rOn), b = local (rOff);
+    shOn  = nh::downscale (imOn,  roundToInt (a.getWidth() * phys), roundToInt (a.getHeight() * phys));
+    shOff = nh::downscale (imOff, roundToInt (b.getWidth() * phys), roundToInt (b.getHeight() * phys));
     repaint();
 }
 
-void Slide::mouseDown (const MouseEvent& e)
+void LeverToggle::paint (Graphics& g)
 {
-    if (e.mods.isPopupMenu()) { ed.showParamMenu (param.paramID); return; }
-    setPos (nearest (e.position.x / (ed.k() * ssl::kFS) + xs.front() - 22));
+    const bool on = get();
+    g.setImageResamplingQuality (Graphics::highResamplingQuality);
+    if (on) g.drawImage (shOn.isValid() ? shOn : imOn, local (rOn));
+    else    g.drawImage (shOff.isValid() ? shOff : imOff, local (rOff));
 }
 
-void Slide::mouseDrag (const MouseEvent& e) { if (! e.mods.isPopupMenu()) setPos (nearest (e.position.x / (ed.k() * ssl::kFS) + xs.front() - 22)); }
+bool LeverToggle::hitTest (int x, int y)
+{
+    const auto p = Point<float> ((float) (x + getX()), (float) (y + getY())) / ed.k();
+    return p.getDistanceFrom (c) < 58.0f || (get() ? rOn : rOff).contains (p);
+}
+
+void LeverToggle::mouseDown (const MouseEvent& e)
+{
+    if (e.mods.isPopupMenu()) { if (pid.isNotEmpty()) ed.showParamMenu (pid); else ed.showContextMenu(); return; }
+    set (! get());
+    repaint();
+}
 
 //==============================================================================
 //  Fenêtre
@@ -127,69 +133,114 @@ SpaceSonarEditor::SpaceSonarEditor (SpaceSonarProcessor& p)
     bold  = Typeface::createSystemTypefaceFor (BinaryData::PoppinsBold_ttf, BinaryData::PoppinsBold_ttfSize);
     light = Typeface::createSystemTypefaceFor (BinaryData::PoppinsLight_ttf, BinaryData::PoppinsLight_ttfSize);
     menuLnf.f = { reg, med, bold };
-    if (auto xml = XmlDocument::parse (String::fromUTF8 (BinaryData::NineHandsLogoBlack_svg, BinaryData::NineHandsLogoBlack_svgSize)))
-        logo = Drawable::createFromSVG (*xml);
 
-    background = png (BinaryData::background_jpg, BinaryData::background_jpgSize);
-    ledOff = png (BinaryData::led_red_off_png, BinaryData::led_red_off_pngSize);
-    ledOn  = png (BinaryData::led_red_on_png, BinaryData::led_red_on_pngSize);
+    frontBg = IMG (front_bg_png);
+    lowerBg = IMG (lower_bg_jpg);
+    ledOn = IMG (led_on_png); ledOff = IMG (led_off_png);
+    vuGrad = IMG (vu_digital_gradient_15x209_png); peakOn = IMG (vu_digital_peak_on_13x5_png);
+    // aiguille prolongée jusqu'au pivot (sous le bord bas de la vitre) : elle sort de derrière le cadre ;
+    // le haut (pointe) du sprite est gardé, le corps est répété jusqu'au pivot
+    auto extend = [] (const Image& src, int keepRows, int repRow, int newH)
+    {
+        Image out (Image::ARGB, src.getWidth(), newH, true);
+        const Image::BitmapData sd (src, Image::BitmapData::readOnly);
+        Image::BitmapData dd (out, Image::BitmapData::writeOnly);
+        for (int y = 0; y < newH; ++y)
+        {
+            const int sy = y < keepRows ? y : repRow;
+            for (int x = 0; x < src.getWidth(); ++x) dd.setPixelColour (x, y, sd.getPixelColour (x, sy));
+        }
+        return out;
+    };
+    needle = extend (IMG (needle_white_png), 150, 100, 324);             // pivot du sprite : (5 ; 320,7)
+    needleShadow = extend (IMG (needle_shadow_png), 150, 100, 340);      // pivot du sprite : (21 ; 336,7)
+    glass = { { IMG (glass_presets_1dark_png), IMG (glass_presets_2light_png), { 1476, 150 } },
+              { IMG (glass_vu_in_L_1dark_png), IMG (glass_vu_in_L_2light_png), { 940, 360 } },
+              { IMG (glass_vu_in_R_1dark_png), IMG (glass_vu_in_R_2light_png), { 966, 360 } },
+              { IMG (glass_vu_out_L_1dark_png), IMG (glass_vu_out_L_2light_png), { 1031, 360 } },
+              { IMG (glass_vu_out_R_1dark_png), IMG (glass_vu_out_R_2light_png), { 1057, 360 } },
+              { IMG (glass_vu_needle_1dark_png), IMG (glass_vu_needle_2light_png), { 411, 363 } } };
 
-    nh::Knob::Layers chrome { png (BinaryData::knob_chrome_shadow_png, BinaryData::knob_chrome_shadow_pngSize),
-                              png (BinaryData::knob_chrome_crown_png, BinaryData::knob_chrome_crown_pngSize),
-                              png (BinaryData::knob_chrome_cap_png, BinaryData::knob_chrome_cap_pngSize), {},
-                              png (BinaryData::knob_chrome_marker_png, BinaryData::knob_chrome_marker_pngSize),
-                              png (BinaryData::knob_chrome_highlight_png, BinaryData::knob_chrome_highlight_pngSize) };
-    nh::Knob::Layers modeL = chrome;                    // sélecteur : même potard (photo), fente + triangle pointeur
-    modeL.marker = png (BinaryData::knob_selector_marker_png, BinaryData::knob_selector_marker_pngSize);
-    nh::Knob::Layers black { png (BinaryData::knob_black_shadow_png, BinaryData::knob_black_shadow_pngSize), {},
-                             png (BinaryData::knob_black_cap_png, BinaryData::knob_black_cap_pngSize), {},
-                             png (BinaryData::knob_black_marker_png, BinaryData::knob_black_marker_pngSize),
-                             png (BinaryData::knob_black_highlight_png, BinaryData::knob_black_highlight_pngSize) };
+    // potard de la façade (calques 800 px du paquet) : couronne qui tourne, reflet + centre fixes, index qui tourne ;
+    // ombres déjà cuites dans le fond
+    Image mid (Image::ARGB, 800, 800, true);
+    {
+        Graphics g (mid);
+        g.drawImageAt (IMG (knob_reflect_png), 0, 0);
+        g.drawImageAt (IMG (knob_center_png), 0, 0);
+    }
+    nh::Knob::Layers dome;
+    dome.crown = IMG (knob_crown_png);
+    dome.fixedMid = mid;
+    dome.top = IMG (knob_indicator_png);
+    nh::Knob::Layers black { IMG (knob_black_shadow_png), {}, IMG (knob_black_cap_png), {}, IMG (knob_black_marker_png), IMG (knob_black_highlight_png) };
 
     knobPos = {
-        { "micVol", 190, 619, 34, false }, { "paVol", 345, 619, 34, false }, { "instVol", 500, 619, 34, false },
-        { "mode", 689, 530, 56, false },
-        { "bass", 882, 478, 33, false }, { "treble", 1020, 478, 33, false }, { "reverbVol", 1158, 478, 33, false },
-        { "repeatRate", 882, 612, 33, false }, { "intensity", 1020, 612, 33, false }, { "echoVol", 1158, 612, 33, false },
+        { "mode", 1486.5f, 720, 160, false },
+        { "bass", 2060, 566.19f, 100, false }, { "treble", 2400, 566.19f, 95, false }, { "reverbVol", 2740, 566.19f, 100, false },
+        { "repeatRate", 2060, 952.19f, 100, false }, { "intensity", 2400, 952.19f, 100, false }, { "echoVol", 2740, 952.19f, 100, false },
+        { "micVol", 233, 952.19f, 100, false }, { "paVol", 621, 952.19f, 100, false }, { "instVol", 1009, 952.19f, 100, false },
+        // panneau du dessous (coordonnées v1)
         { "speed", 1120, 1170, 24, true }, { "lfoRate", 1310, 1170, 24, true }, { "lfoShape", 1410, 1170, 24, true }, { "lfoDepth", 1510, 1170, 24, true },
         { "condition", 905, 1330, 24, true }, { "wf", 1010, 1330, 24, true }, { "motor", 1120, 1330, 24, true },
         { "lowCut", 1265, 1330, 24, true }, { "highCut", 1385, 1330, 24, true }, { "master", 1510, 1330, 24, true } };
     for (auto& kp : knobPos)
     {
         nh::Knob::Style st;
+        st.shadowOffset = {};
         if (String (kp.id) == "mode")
         {
             // 12 crans tous les 30° : 1 à 11 de -150° à +150°, REVERB ONLY en bas (180°)
             st.startAngle = degreesToRadians (-150.0f); st.endAngle = degreesToRadians (180.0f);
             st.dragPixels = 330.0f;
+            st.blurMax = 0.0f;                               // sélecteur à crans : pas de flou de mouvement
         }
+        if (kp.lower) st.shadowOffset = { 0.025f, 0.025f };
         auto* prm = proc.apvts.getParameter (kp.id);
-        auto kn = std::make_unique<nh::Knob> (*prm, kp.black ? black : String (kp.id) == "mode" ? modeL : chrome, st);
+        auto kn = std::make_unique<nh::Knob> (*prm, kp.lower ? black : dome, st);
         const String id = kp.id;
         kn->onRightClick = [this, id] (const MouseEvent&) { showParamMenu (id); };
         addAndMakeVisible (*kn);
         knobs.push_back (std::move (kn));
     }
 
-    power = std::make_unique<Toggle> (*this, *proc.apvts.getParameter ("power"), png (BinaryData::toggle_strip_png, BinaryData::toggle_strip_pngSize));
-    addAndMakeVisible (*power);
-    const auto sk = png (BinaryData::slide_button_png, BinaryData::slide_button_pngSize);
-    slideEcho  = std::make_unique<Slide> (*this, *proc.apvts.getParameter ("echoOn"), sk, std::vector<float> { 621.5f, 652.1f }, std::vector<float> { 1, 0 }, 744.0f);
-    slideInput = std::make_unique<Slide> (*this, *proc.apvts.getParameter ("inputSel"), sk, std::vector<float> { 790.2f, 820.8f, 851.4f }, std::vector<float> { 0, 1, 2 }, 744.0f);
-    slideOut   = std::make_unique<Slide> (*this, *proc.apvts.getParameter ("outLevel"), sk, std::vector<float> { 1035.2f, 1065.8f, 1096.4f }, std::vector<float> { 0, 1, 2 }, 750.0f);
-    for (auto* s : { slideEcho.get(), slideInput.get(), slideOut.get() }) addAndMakeVisible (s);
+    // interrupteurs (rectangles exacts du manifeste)
+    auto choice = [this] (const char* id) { return [this, id] { return (int) std::lround (proc.apvts.getRawParameterValue (id)->load()); }; };
+    auto setter = [this] (const char* id) { return [this, id] (int v) { setParamUndoable (id, (float) v); }; };
+    const auto s2L = IMG (switch2_L_png), s2R = IMG (switch2_R_png), s3L = IMG (switch3_L_png), s3C = IMG (switch3_C_png), s3R = IMG (switch3_R_png);
+    // ECHO / NORMAL (instrument) : gauche = ECHO (echoOn 1), droite = NORMAL (0)
+    switches.push_back (std::make_unique<RectSwitch> (*this, Rectangle<float> (1299.52f, 1261.02f, 140.43f, 73), std::vector<Image> { s2L, s2R },
+        [this] { return proc.prm.echoOn->load() > 0.5f ? 0 : 1; }, [this] (int p) { setParamUndoable ("echoOn", p == 0 ? 1.0f : 0.0f); }, "echoOn"));
+    switches.push_back (std::make_unique<RectSwitch> (*this, Rectangle<float> (1705.86f, 1261.02f, 188.28f, 73), std::vector<Image> { s3L, s3C, s3R },
+        choice ("inputSel"), setter ("inputSel"), "inputSel"));
+    switches.push_back (std::make_unique<RectSwitch> (*this, Rectangle<float> (2135.82f, 1261.02f, 188.28f, 73), std::vector<Image> { s3L, s3C, s3R },
+        choice ("outLevel"), setter ("outLevel"), "outLevel"));
+    // ECHO / NORMAL sous ECHO CANCEL : gauche = ECHO (écho entendu), droite = NORMAL (écho coupé)
+    switches.push_back (std::make_unique<RectSwitch> (*this, Rectangle<float> (2935.93f, 1261.02f, 140.43f, 73), std::vector<Image> { s2L, s2R },
+        [this] { return proc.prm.echoCancel->load() > 0.5f ? 1 : 0; }, [this] (int p) { proc.setParam ("echoCancel", (float) p); }, "echoCancel"));
+    // A / B
+    switches.push_back (std::make_unique<RectSwitch> (*this, Rectangle<float> (2676.36f, 148.92f, 127.31f, 66), std::vector<Image> { IMG (switch2small_L_png), IMG (switch2small_R_png) },
+        [this] { return proc.abSlot; }, [this] (int p) { proc.switchAB (p); showStatus (p == 0 ? "SETTINGS A" : "SETTINGS B"); repaint(); }, String()));
+    for (auto& s : switches) addAndMakeVisible (*s);
+
+    const auto tOn = IMG (toggle_on_png), tOff = IMG (toggle_off_png);
+    stackToggle = std::make_unique<LeverToggle> (*this, Point<float> (3064, 913), tOn, Point<float> (3017.66f, 839.62f), tOff, Point<float> (3018.90f, 866.66f),
+        [this] { return stacked; }, [this] (bool s) { setStacked (s); }, String());
+    powerToggle = std::make_unique<LeverToggle> (*this, Point<float> (3306, 913), tOn, Point<float> (3259.66f, 839.62f), tOff, Point<float> (3260.90f, 866.66f),
+        [this] { return proc.prm.power->load() > 0.5f; }, [this] (bool s) { setParamUndoable ("power", s ? 1.0f : 0.0f); }, "power");
+    addAndMakeVisible (*stackToggle); addAndMakeVisible (*powerToggle);
 
     glow = (float) NineHandsGlow::percent (JucePlugin_Name) / 100.0f;
     addMouseListener (this, true);              // annuler / rétablir : chaque geste sur une commande
     setOpaque (true);
     setResizable (true, true);
-    setResizeLimits (kW, kH, kMaxW, kMaxH);
-    getConstrainer()->setFixedAspectRatio ((double) kW / (double) kH);
-    hostLock.setLimits (kW, kH, kMaxW, kMaxH);
-    setSize (kW, kH);
+    stacked = proc.uiStack.load();
+    for (size_t i = 0; i < knobs.size(); ++i) knobs[i]->setVisible (! knobPos[i].lower || stacked);
+    applyLimits (kW);
     setWindowWidth (sizeWidth (NineHandsWindow::openIndex (JucePlugin_Name, proc.uiSizeIdx.load(), numSizes)));
 
     for (auto* prm : proc.getParameters()) lastVals.push_back (prm->getValue());
+    lastPresetSerial = proc.presetSerial.load();
     powerLevel = proc.prm.power->load() > 0.5f ? 1.0f : 0.0f;
     startTimerHz (30);
 }
@@ -206,11 +257,36 @@ Font SpaceSonarEditor::font (int w, float h) const
     return Font (FontOptions (tf).withPointHeight (h));
 }
 
+// limites + proportions ; la largeur est conservée (sinon l'ancien rapport de proportions agrandit la fenêtre)
+void SpaceSonarEditor::applyLimits (int keepWidth)
+{
+    const int w = jlimit (kW, kMaxW, keepWidth > 0 ? keepWidth : getWidth());
+    getConstrainer()->setFixedAspectRatio (0.0);
+    setResizeLimits (kW, heightFor (kW), kMaxW, heightFor (kMaxW));
+    hostLock.setLimits (kW, heightFor (kW), kMaxW, heightFor (kMaxW));
+    setSize (w, heightFor (w));
+    getConstrainer()->setFixedAspectRatio (stacked ? 3600.0 / 2520.0 : 2.5);
+}
+
 void SpaceSonarEditor::setWindowWidth (int w)
 {
     w = jlimit (kW, kMaxW, w);
-    setSize (w, roundToInt ((double) w * (double) kH / (double) kW));
+    setSize (w, heightFor (w));
     hostLock.enforce();
+}
+
+// inverseur STACK : panneau du dessous (3600 x 1080) sous la façade, même largeur
+void SpaceSonarEditor::setStacked (bool s)
+{
+    if (s == stacked) return;
+    stacked = s;
+    proc.uiStack = s;
+    for (size_t i = 0; i < knobs.size(); ++i) knobs[i]->setVisible (! knobPos[i].lower || stacked);
+    applyLimits (getWidth());
+    hostLock.enforce();
+    // fond reconstruit tout de suite à la nouvelle taille : pas d'ancien fond étiré ni de zone vide pendant le basculement
+    rebuildCache();
+    resizeSettle = 0;
 }
 
 void SpaceSonarEditor::resized()
@@ -220,14 +296,16 @@ void SpaceSonarEditor::resized()
     for (size_t i = 0; i < knobs.size(); ++i)
     {
         const auto& kp = knobPos[i];
-        const float fsz = kp.black ? 1.0f : ssl::kFS;                      // potards de la façade : façade agrandie
-        const auto c = kp.black ? Point<float> (kp.x, kp.y) : F (kp.x, kp.y);
-        const float side = 2.0f * kp.r * 1.30f * fsz;
-        knobs[i]->setBounds (Rectangle<float> (side * s, side * s).withCentre (c * s).toNearestInt());
+        if (kp.lower)
+        {
+            const float side = 2.0f * kp.r * 1.30f * v2::LS;
+            knobs[i]->setBounds (Rectangle<float> (side * s, side * s).withCentre (Point<float> (v2::LX (kp.x), v2::LY (kp.y)) * s).toNearestInt());
+        }
+        else knobs[i]->setBounds (Rectangle<float> (2 * kp.r * s, 2 * kp.r * s).withCentre (Point<float> (kp.x, kp.y) * s).toNearestInt());
     }
-    power->setBounds (Rectangle<float> (80 * ssl::kFS * s, 80 * ssl::kFS * s).withCentre (F (1412, 622) * s).toNearestInt());
-    for (auto* sl : { slideEcho.get(), slideInput.get(), slideOut.get() }) sl->place();
-    resizeSettle = 4;
+    for (auto& sw : switches) sw->place();
+    stackToggle->place(); powerToggle->place();
+    resizeSettle = 2;
 }
 
 //==============================================================================
@@ -257,44 +335,48 @@ void SpaceSonarEditor::askRepaint (Rectangle<float> u)
     repaint (u.transformedBy (AffineTransform::scale (k())).getSmallestIntegerContainer().expanded (2));
 }
 
-// fond + sérigraphies + logo, à la résolution physique de l'écran (timer uniquement, jamais dans paint)
+// textes du panneau du dessous (ceux de la v1, aux nouvelles dimensions), en vectoriel
+void SpaceSonarEditor::drawLowerTexts (Graphics& g)
+{
+    struct T { float x, y; const char* s; float size, track; };
+    static const T t[] = { { 425, 975, "BLOCK DIAGRAM", 11, 1.3f }, { 905, 1110, "STEREO MODE", 10.5f, 1 }, { 1120, 1010, "RATE RANGE", 10.5f, 1 },
+                           { 1120, 1210, "SPEED", 10, 1 }, { 1410, 1010, "TAPE SPEED LFO", 10.5f, 1 }, { 1310, 1105, "RATE", 10, 1 },
+                           { 1410, 1105, "WAVEFORM", 10, 1 }, { 1510, 1105, "DEPTH", 10, 1 }, { 905, 1268, "CONDITION", 10, 1 }, { 1010, 1268, "W/F", 10, 1 },
+                           { 1120, 1268, "MOTOR TORQUE", 10, 1 }, { 1265, 1268, "LOW CUT", 10, 1 }, { 1385, 1268, "HIGH CUT", 10, 1 }, { 1510, 1268, "MASTER", 10, 1 } };
+    g.setColour (col::label);
+    for (const auto& x : t)
+    {
+        const float sz = x.size * v2::LS;
+        auto f = font (1, sz).withExtraKerningFactor (x.track / x.size);
+        g.setFont (f);
+        const float wd = GlyphArrangement::getStringWidth (f, x.s) + 8.0f;
+        g.drawText (x.s, Rectangle<float> (wd, sz * 2.0f).withCentre ({ v2::LX (x.x), v2::LY (x.y) }), Justification::centred, false);
+    }
+}
+
+// fond de la façade (+ panneau du dessous) à la résolution physique de l'écran (timer uniquement, jamais dans paint)
 void SpaceSonarEditor::rebuildCache()
 {
     const float phys = jlimit (1.0f, 4.0f, (float) Component::getApproximateScaleFactorForComponent (this));
     const int w = roundToInt ((float) getWidth() * phys), h = roundToInt ((float) getHeight() * phys);
     if (w <= 0 || h <= 0) return;
+    const int hf = jmin (h, roundToInt (v2::kFH * k() * phys));
     Image img (Image::RGB, w, h, false);
     {
         Graphics g (img);
-        g.setImageResamplingQuality (Graphics::highResamplingQuality);
-        g.drawImage (nh::downscale (background, w, h, Image::RGB), Rectangle<float> (0, 0, (float) w, (float) h));
-        g.addTransform (AffineTransform::scale ((float) w / ssl::kW));
-        int n = 0;
-        const auto* t = ssl::texts (n);
-        for (int i = 0; i < n; ++i)
+        g.fillAll (Colour (0xff141516));
+        g.drawImageAt (nh::downscale (frontBg, w, hf), 0, 0);
+        if (stacked && h > hf)
         {
-            const auto& x = t[i];
-            auto f = font (x.weight, x.size);
-            if (x.track > 0.0f) f = f.withExtraKerningFactor (x.track / x.size);
-            g.setFont (f);
-            g.setColour (Colour (x.argb));
-            const float wd = GlyphArrangement::getStringWidth (f, String::fromUTF8 (x.s)) + 4.0f;
-            const auto r = x.left ? Rectangle<float> (x.x, x.y - x.size, wd, x.size * 2.0f)
-                                  : Rectangle<float> (wd, x.size * 2.0f).withCentre ({ x.x, x.y });
-            Graphics::ScopedSaveState rs (g);
-            if (x.rot != 0.0f) g.addTransform (AffineTransform::rotation (degreesToRadians (x.rot), x.x, x.y));   // textes en arc (MODE SELECTOR)
-            g.drawText (String::fromUTF8 (x.s), r, x.left ? Justification::centredLeft : Justification::centred, false);
+            g.drawImageAt (nh::downscale (lowerBg, w, h - hf, Image::RGB), 0, hf);
+            g.addTransform (AffineTransform::scale (k() * phys));
+            drawLowerTexts (g);
         }
-        if (logo != nullptr)
-            logo->drawWithin (g, Rectangle<float> (1236, 310, 220, 34).transformedBy (fac()), RectanglePlacement::xRight | RectanglePlacement::yMid, 0.92f);
     }
     cache = img;
     cacheScale = phys;
-    // petites pièces photo réduites proprement à leur taille d'affichage
-    const int led = roundToInt (16.25f * ssl::kFS * k() * phys);
-    ledOffS = nh::downscale (ledOff, led, led); ledOnS = nh::downscale (ledOn, led, led);
-    if (power != nullptr) power->rescale (phys);
-    for (auto* s : { slideEcho.get(), slideInput.get(), slideOut.get() }) if (s != nullptr) s->rescale (phys);
+    for (auto& s : switches) s->rescale (phys);
+    stackToggle->rescale (phys); powerToggle->rescale (phys);
     repaint();
 }
 
@@ -306,145 +388,98 @@ void SpaceSonarEditor::paint (Graphics& g)
     lastPaintMs = nowMs(); repaintAskedMs = 0;
     g.fillAll (Colour (0xff141516));
     g.setImageResamplingQuality (Graphics::mediumResamplingQuality);
+    // fond : toujours le cache (aucun dessin lourd ici) ; le STACK reconstruit le cache tout de suite (setStacked)
     if (cache.isValid()) g.drawImage (cache, getLocalBounds().toFloat());
-    else g.drawImage (background, getLocalBounds().toFloat());
+    else g.drawImage (frontBg, Rectangle<float> (0, 0, (float) getWidth(), v2::kFH * k()));
     g.addTransform (AffineTransform::scale (k()));
-    paintHeader (g);
-    paintFacadeLive (g);
-    paintDiagram (g);
-    paintLower (g);
+    paintFront (g);
+    if (stacked) { paintDiagram (g); paintLower (g); }
 }
 
-static void pillBox (Graphics& g, Rectangle<float> r, Colour c) { g.setColour (c); g.fillRoundedRectangle (r, r.getHeight() * 0.5f); }
-
-void SpaceSonarEditor::paintHeader (Graphics& g)
+void SpaceSonarEditor::paintFront (Graphics& g)
 {
-    // pastille presets / ligne d'état (taille de référence 400 x 38, Poppins Medium)
-    const Rectangle<float> p (20, 29, 400, 38);
-    g.setColour (Colour (0xff464a4a)); g.fillRoundedRectangle (p.expanded (1), 20);
-    g.setColour (Colour (0xff0a0b0b)); g.fillRoundedRectangle (p, 19);
-    const float a = 1.0f - statusAlpha;
-    if (a > 0.01f)
-    {
-        g.setFont (font (1, 21));
-        g.setColour (col::text.withAlpha (a));
-        g.drawFittedText (proc.presetName + (proc.presetDirty.load() ? " *" : ""), p.reduced (36, 0).toNearestInt(), Justification::centred, 1, 0.75f);
-        for (int side = 0; side < 2; ++side)
-        {
-            const float cx = side == 0 ? p.getX() + 17 : p.getRight() - 17, cy = p.getCentreY();
-            Path t;
-            if (side == 0) t.addTriangle (cx + 4, cy - 5.5f, cx + 4, cy + 5.5f, cx - 5.5f, cy);
-            else           t.addTriangle (cx - 4, cy - 5.5f, cx - 4, cy + 5.5f, cx + 5.5f, cy);
-            g.setColour ((hoverZone == side + 1 ? Colours::white : col::text.withAlpha (0.6f)).withMultipliedAlpha (a));
-            g.fillPath (t);
-        }
-    }
-    if (statusAlpha > 0.01f)
-    {
-        g.setFont (font (1, 21));
-        g.setColour (col::text.withAlpha (statusAlpha));
-        nhstatus::draw (g, status, p.reduced (19, 0), Justification::centred);   // chiffres à chasse fixe
-    }
-
-    // vumètres IN / OUT
-    auto bar = [&] (float x, float db)
-    {
-        const Rectangle<float> r (x, 18, 7, 44);
-        g.setColour (Colour (0xff080808)); g.fillRoundedRectangle (r, 1.5f);
-        const float n = jlimit (0.0f, 1.0f, (db + 60.0f) / 60.0f);
-        if (n > 0.0f)
-        {
-            const auto lv = r.withTop (r.getBottom() - r.getHeight() * n);
-            g.setColour (db > -1.0f ? col::red : db > -9.0f ? col::amber : col::green);
-            g.fillRoundedRectangle (lv, 1.5f);
-        }
-    };
-    bar (1076, meterIn[0]); bar (1087, meterIn[1]); bar (1136, meterOut[0]); bar (1147, meterOut[1]);
-    g.setFont (font (1, 9.5f)); g.setColour (col::dim);
-    g.drawText ("IN", Rectangle<float> (1066, 72, 40, 16), Justification::centred);
-    g.drawText ("OUT", Rectangle<float> (1126, 72, 40, 16), Justification::centred);
-
-    // BYPASS, A / B, annuler / rétablir, menu
-    const bool bypassed = proc.prm.power->load() < 0.5f;
-    g.setColour (bypassed ? Colour (0xff4a3a1e) : col::btn); g.fillRoundedRectangle (Rectangle<float> (1190, 26, 110, 44), 6);
-    g.setFont (font (1, 11).withExtraKerningFactor (0.09f));
-    g.setColour (bypassed ? col::amber : col::text.withAlpha (0.85f));
-    g.drawText ("BYPASS", Rectangle<float> (1190, 26, 110, 44), Justification::centred);
-    g.setColour (Colour (0xff242628)); g.fillRoundedRectangle (Rectangle<float> (1314, 26, 104, 44), 6);
-    for (int i = 0; i < 2; ++i)
-    {
-        const bool act = proc.abSlot == i;
-        const Rectangle<float> r (1314.0f + 52.0f * (float) i, 26, 52, 44);
-        g.setColour (act ? col::green : col::dim);
-        g.setFont (font (1, 12));
-        g.drawText (i == 0 ? "A" : "B", r.withTrimmedTop (10), Justification::centred);
-        if (act) g.fillRect (Rectangle<float> (r.getCentreX() - 14, 37, 28, 2));
-    }
-    g.setColour (Colour (0xff242628)); g.fillRoundedRectangle (Rectangle<float> (1432, 26, 58, 44), 6);
-    for (int i = 0; i < 2; ++i)
-    {
-        const bool can = i == 0 ? ! proc.undoStack.empty() : ! proc.redoStack.empty();
-        const float cx = i == 0 ? 1450.0f : 1472.0f;
-        Path arc; arc.addCentredArc (cx, 51, 7, 7, 0, -MathConstants<float>::halfPi, MathConstants<float>::halfPi, true);
-        g.setColour (can ? col::text.withAlpha (0.85f) : col::faint);
-        g.strokePath (arc, PathStrokeType (1.8f));
-        const float ax = i == 0 ? cx - 7.0f : cx + 7.0f;
-        Path tri; tri.addTriangle (ax - 3.6f, 50, ax + 3.6f, 50, ax, 55.5f);
-        g.fillPath (tri);
-    }
-    g.setColour (Colour (0xff242628)); g.fillRoundedRectangle (Rectangle<float> (1500, 26, 80, 44), 6);
-    g.setColour (col::text.withAlpha (0.8f));
-    for (int i = 0; i < 3; ++i) g.fillRoundedRectangle (Rectangle<float> (1526, 37.0f + 9.0f * (float) i, 28, 2), 1);
-}
-
-// VU (photo fournie) : pivot de l'aiguille sous la vitre, angle d'après la graduation de la photo
-
-void SpaceSonarEditor::paintFacadeLive (Graphics& g)
-{
-    Graphics::ScopedSaveState fs (g);
-    g.addTransform (fac());
-    // VU : aiguille (sous la vitre, ombre portée à 45° vers le bas à droite)
-    {
-        Graphics::ScopedSaveState ss (g);
-        g.reduceClipRegion (vuGeo::face.toNearestInt());
-        const float a = degreesToRadians (vuAngle);
-        const Point<float> dir (std::sin (a), -std::cos (a));
-        const Point<float> tip = vuGeo::pivot + dir * vuGeo::tipR;
-        const Point<float> base = vuGeo::pivot + dir * (vuGeo::pivot.y - vuGeo::face.getBottom() + 4.0f) / std::cos (a);
-        g.setColour (Colours::black.withAlpha (0.45f));
-        g.drawLine ({ base.translated (1.6f, 1.6f), tip.translated (1.6f, 1.6f) }, 1.5f);
-        g.setColour (Colour (0xfff2f4ee));
-        g.drawLine ({ base, tip }, 1.2f);
-    }
-    // LED PEAK LEVEL et témoin secteur
+    g.setImageResamplingQuality (Graphics::highResamplingQuality);
+    // LED : lentille du paquet, halo dosé par Glow (la lentille allumée reste à fond)
     auto led = [&] (Point<float> c, float level)
     {
-        const float side = 16.25f;
-        const auto r = Rectangle<float> (side, side).withCentre (c);
-        g.drawImage (ledOffS.isValid() ? ledOffS : ledOff, r);
+        const auto r = Rectangle<float> (42, 42).withCentre (c);
+        g.drawImage (ledOff, r);
         if (level > 0.01f)
         {
-            // halo (dosé par Glow), puis la lentille allumée (toujours à fond)
-            ColourGradient h (col::red.withAlpha (0.42f * level * glow), c.x, c.y, col::red.withAlpha (0.0f), c.x + 26.0f, c.y, true);
-            g.setGradientFill (h); g.fillEllipse (r.expanded (18));
-            g.setOpacity (level);
-            g.drawImage (ledOnS.isValid() ? ledOnS : ledOn, r);
-            g.setOpacity (1.0f);
+            ColourGradient h (col::red.withAlpha (0.45f * level * glow), c.x, c.y, col::red.withAlpha (0.0f), c.x + 62.0f, c.y, true);
+            g.setGradientFill (h); g.fillEllipse (r.expanded (40));
+            g.setOpacity (level); g.drawImage (ledOn, r); g.setOpacity (1.0f);
         }
     };
-    led ({ 200, 436 }, peakLevel);
-    led ({ 1318, 622 }, powerLevel);
+    led (geo::ledPeak, peakLevel);
+    led (geo::ledStack, stacked ? 1.0f : 0.0f);
+    led (geo::ledPower, powerLevel);
 
-    // prises : entrée choisie (bleu), sortie (orange), ECHO CANCEL actif (rouge)
-    auto ringAt = [&] (Point<float> c, Colour cl)
+    // vu-mètres numériques : dégradé complet en position fixe, coupé au niveau ; voyant de crête
+    const float lv[4] = { meterIn[0], meterIn[1], meterOut[0], meterOut[1] };
+    const double t = nowMs();
+    const double clip[4] = { clipIn[0], clipIn[1], clipOut[0], clipOut[1] };
+    for (int i = 0; i < 4; ++i)
     {
-        g.setColour (cl.withAlpha (0.28f * glow)); g.drawEllipse (Rectangle<float> (50, 50).withCentre (c), 3.2f);
-        g.setColour (cl); g.drawEllipse (Rectangle<float> (44, 44).withCentre (c), 2.4f);
-    };
-    static const Point<float> ins[3] = { { 198, 748 }, { 353, 748 }, { 478, 748 } };
-    ringAt (ins[jlimit (0, 2, (int) proc.prm.inputSel->load())], col::blue);
-    ringAt ({ 1200, 748 }, col::orange);
-    if (proc.prm.echoCancel->load() > 0.5f) ringAt ({ 1296, 748 }, col::red);
+        const auto& b = geo::bars[i];
+        const float n = jlimit (0.0f, 1.0f, (lv[i] + 48.0f) / 48.0f);
+        if (n > 0.0f)
+        {
+            Graphics::ScopedSaveState ss (g);
+            g.reduceClipRegion (b.slot.withTop (b.slot.getBottom() - b.slot.getHeight() * n).getSmallestIntegerContainer());
+            g.drawImage (vuGrad, b.slot);
+        }
+        if (t - clip[i] < 1200.0) g.drawImage (peakOn, Rectangle<float> (b.peak.x, b.peak.y, 13, 5));
+    }
+
+    // aiguille : ombre (+4, +4) puis aiguille, autour du pivot, coupées à la vitre
+    {
+        Graphics::ScopedSaveState ss (g);
+        Path clipP; clipP.addRectangle (geo::needleClip);
+        g.reduceClipRegion (clipP);
+        const float a = degreesToRadians (vuAngle);
+        g.drawImageTransformed (needleShadow, AffineTransform::translation (-geo::shadowSpritePivot.x, -geo::shadowSpritePivot.y)
+                                                 .rotated (a).translated (geo::needlePivot.x + 4.0f, geo::needlePivot.y + 4.0f));
+        g.drawImageTransformed (needle, AffineTransform::translation (-geo::needleSpritePivot.x, -geo::needleSpritePivot.y)
+                                           .rotated (a).translated (geo::needlePivot.x, geo::needlePivot.y));
+    }
+
+    // écran PRESETS : nom du preset / ligne d'état (au même endroit, fondu croisé)
+    {
+        const auto& p = geo::presetScreen;
+        const float a = nameAlpha;
+        if (a > 0.01f)
+        {
+            g.setFont (font (1, 27));
+            g.setColour (col::text.withAlpha (a));
+            g.drawFittedText (proc.presetName + (proc.presetDirty.load() ? " *" : ""), p.reduced (70, 0).toNearestInt(), Justification::centred, 1, 0.75f);
+            for (int side = 0; side < 2; ++side)
+            {
+                const float cx = side == 0 ? p.getX() + 34 : p.getRight() - 34, cy = p.getCentreY();
+                Path tr;
+                if (side == 0) tr.addTriangle (cx + 6, cy - 9, cx + 6, cy + 9, cx - 9, cy);
+                else           tr.addTriangle (cx - 6, cy - 9, cx - 6, cy + 9, cx + 9, cy);
+                g.setColour ((hoverZone == side + 1 ? Colours::white : col::text.withAlpha (0.55f)).withMultipliedAlpha (a));
+                g.fillPath (tr);
+            }
+        }
+        if (statusAlpha > 0.01f)
+        {
+            g.setFont (font (1, 27));
+            g.setColour (col::text.withAlpha (statusAlpha));
+            g.drawFittedText (status, p.reduced (34, 0).toNearestInt(), Justification::centred, 1, 0.6f);
+        }
+    }
+
+    // verres (assombrissement puis reflet), en dernier par-dessus les écrans.
+    // JUCE dessine les images avec l'opacité de la dernière couleur choisie : sans cette remise à 1, les verres
+    // prenaient l'opacité du texte de l'écran PRESETS (en fondu) et les vu-mètres changeaient de luminosité
+    g.setOpacity (1.0f);
+    for (const auto& gl : glass)
+    {
+        g.drawImageAt (gl.dark, (int) gl.at.x, (int) gl.at.y);
+        g.drawImageAt (gl.light, (int) gl.at.x, (int) gl.at.y);
+    }
 }
 
 void SpaceSonarEditor::paintDiagram (Graphics& g)
@@ -458,24 +493,29 @@ void SpaceSonarEditor::paintDiagram (Graphics& g)
     const bool send = echo && proc.prm.echoOn->load() > 0.5f;
     const bool rev = on && M.reverb;
 
+    // coordonnées v1 -> panneau du dessous v2 (positions : X 2,25 / Y 3 ; traits et textes : x 2,25)
+    auto P  = [] (Point<float> p) { return Point<float> (v2::LX (p.x), v2::LY (p.y)); };
+    auto RM = [] (Rectangle<float> r) { return Rectangle<float>::leftTopRightBottom (v2::LX (r.getX()), v2::LY (r.getY()), v2::LX (r.getRight()), v2::LY (r.getBottom())); };
+    using v2::LS;
     auto wire = [&] (std::initializer_list<Point<float>> pts, bool act)
     {
         Path pth; bool first = true;
-        for (auto pt : pts) { if (first) pth.startNewSubPath (pt); else pth.lineTo (pt); first = false; }
+        for (auto pt : pts) { if (first) pth.startNewSubPath (P (pt)); else pth.lineTo (P (pt)); first = false; }
         g.setColour (act ? col::wireOn : col::wireOff);
-        g.strokePath (pth, PathStrokeType (1.6f, PathStrokeType::mitered, PathStrokeType::square));
+        g.strokePath (pth, PathStrokeType (1.6f * LS, PathStrokeType::mitered, PathStrokeType::square));
     };
-    auto box = [&] (Rectangle<float> r, const String& lab, bool act, const String& sub = {})
+    auto box = [&] (Rectangle<float> r0, const String& lab, bool act, const String& sub = {})
     {
-        g.setColour (act ? col::boxOn : col::boxOff); g.fillRoundedRectangle (r, 3);
-        g.setColour (act ? col::edgeOn : col::edgeOff); g.drawRoundedRectangle (r.reduced (0.8f), 3, 1.6f);
+        const auto r = RM (r0);
+        g.setColour (act ? col::boxOn : col::boxOff); g.fillRoundedRectangle (r, 3 * LS);
+        g.setColour (act ? col::edgeOn : col::edgeOff); g.drawRoundedRectangle (r.reduced (0.8f * LS), 3 * LS, 1.6f * LS);
         g.setColour (act ? Colours::white : col::faint.brighter (0.4f));
-        g.setFont (font (1, 10));
+        g.setFont (font (1, 10 * LS));
         if (sub.isEmpty()) g.drawText (lab, r, Justification::centred);
         else
         {
             g.drawText (lab, r.withTrimmedBottom (r.getHeight() * 0.4f), Justification::centredBottom);
-            g.setFont (font (1, 7.5f));
+            g.setFont (font (1, 7.5f * LS));
             g.drawText (sub, r.withTrimmedTop (r.getHeight() * 0.62f), Justification::centredTop);
         }
     };
@@ -539,8 +579,8 @@ void SpaceSonarEditor::paintDiagram (Graphics& g)
     box ({ 300, 1286, 72, 28 }, "REVERB", d && rev);
     box ({ 420, 1286, 80, 28 }, "MIC AMP", d && rev);
     box ({ 680, 1222, 80, 28 }, "OUT R", on);
-    g.setFont (font (1, 8)); g.setColour (col::dim);
-    g.drawText ("BASS / TREBLE", Rectangle<float> (410, 1098, 100, 14), Justification::centred);
+    g.setFont (font (1, 8 * LS)); g.setColour (col::dim);
+    g.drawText ("BASS / TREBLE", RM ({ 410, 1098, 100, 14 }), Justification::centred);
     // temps des têtes
     const auto pr = proc.currentParams();
     const double d1 = ss::head1Seconds (pr) * 1000.0;
@@ -552,33 +592,37 @@ void SpaceSonarEditor::paintDiagram (Graphics& g)
         for (int h = 0; h < 3; ++h) if (M.h[h]) { t << (first ? "" : "  ") << "H" << (h + 1) << " " << (int) std::lround (d1 * (h + 1)) << " ms"; first = false; }
         if (pr.sync) t << dot << "SYNC " << ss::noteName (ss::noteIndexFromKnob (pr.repeatRate));
     }
-    g.setFont (font (1, 10).withExtraKerningFactor (0.06f)); g.setColour (col::green.withAlpha (on ? 0.95f : 0.4f));
-    g.drawText (t, Rectangle<float> (300, 1356, 480, 18), Justification::centredLeft);
+    g.setFont (font (1, 10 * LS).withExtraKerningFactor (0.06f)); g.setColour (col::green.withAlpha (on ? 0.95f : 0.4f));
+    g.drawText (t, RM ({ 300, 1356, 480, 18 }), Justification::centredLeft);
 }
+
+static void pillBox (Graphics& g, Rectangle<float> r, Colour c) { g.setColour (c); g.fillRoundedRectangle (r, r.getHeight() * 0.5f); }
 
 void SpaceSonarEditor::paintLower (Graphics& g)
 {
+    using v2::LS;
+    auto RC = [] (float w, float h, Point<float> c) { return Rectangle<float> (w * LS, h * LS).withCentre ({ v2::LX (c.x), v2::LY (c.y) }); };
     auto pill = [&] (Rectangle<float> r, const String& lab, bool on)
     {
         pillBox (g, r, on ? col::pillOn : col::pill);
         g.setColour (on ? Colours::white : col::text.withAlpha (0.78f));
-        g.setFont (font (1, 9));
+        g.setFont (font (1, 9 * LS));
         g.drawText (lab, r, Justification::centred);
     };
-    pill (Rectangle<float> (110, 26).withCentre ({ 905, 1046 }), "TEMPO SYNC", proc.prm.sync->load() > 0.5f);
+    pill (RC (110, 26, { 905, 1046 }), "TEMPO SYNC", proc.prm.sync->load() > 0.5f);
     const int st = (int) proc.prm.stereo->load();
-    pill (Rectangle<float> (80, 26).withCentre ({ 905, 1146 }), "SINGLE", st == 0);
-    pill (Rectangle<float> (80, 26).withCentre ({ 905, 1178 }), "DUAL", st == 1);
+    pill (RC (80, 26, { 905, 1146 }), "SINGLE", st == 0);
+    pill (RC (80, 26, { 905, 1178 }), "DUAL", st == 1);
     const int rr = (int) proc.prm.rateRange->load();
-    pill (Rectangle<float> (80, 26).withCentre ({ 1120, 1046 }), "NORMAL", rr == 0);
-    pill (Rectangle<float> (66, 26).withCentre ({ 1080, 1078 }), "SLOW", rr == 1);
-    pill (Rectangle<float> (66, 26).withCentre ({ 1160, 1078 }), "FAST", rr == 2);
+    pill (RC (80, 26, { 1120, 1046 }), "NORMAL", rr == 0);
+    pill (RC (66, 26, { 1080, 1078 }), "SLOW", rr == 1);
+    pill (RC (66, 26, { 1160, 1078 }), "FAST", rr == 2);
     // formes d'onde du LFO
     const int wv = (int) proc.prm.lfoWave->load();
     for (int kk = 0; kk < 6; ++kk)
     {
-        const auto r = Rectangle<float> (36, 24).withCentre ({ 1300.0f + 44.0f * (float) kk, 1046 });
-        g.setColour (kk == wv ? col::pillOn : col::pill); g.fillRoundedRectangle (r, 5);
+        const auto r = RC (36, 24, { 1300.0f + 44.0f * (float) kk, 1046 });
+        g.setColour (kk == wv ? col::pillOn : col::pill); g.fillRoundedRectangle (r, 5 * LS);
         Path pth;
         for (int j = 0; j <= 24; ++j)
         {
@@ -593,28 +637,29 @@ void SpaceSonarEditor::paintLower (Graphics& g)
                 case 4: v = u < 0.5f ? 1.0f : -1.0f; break;
                 default: { static const float rv[5] = { 0.2f, -0.7f, 0.9f, -0.3f, 0.5f }; v = rv[jmin (4, (int) (u * 5.0f))]; break; }
             }
-            const Point<float> pt (r.getCentreX() - 12.0f + 24.0f * u, r.getCentreY() - 6.0f * v);
+            const Point<float> pt (r.getCentreX() + (-12.0f + 24.0f * u) * LS, r.getCentreY() - 6.0f * v * LS);
             if (j == 0) pth.startNewSubPath (pt); else pth.lineTo (pt);
         }
         g.setColour (Colours::white.withAlpha (kk == wv ? 1.0f : 0.75f));
-        g.strokePath (pth, PathStrokeType (1.4f));
+        g.strokePath (pth, PathStrokeType (1.4f * LS));
     }
     // arcs de valeur des potards noirs
     for (size_t i = 0; i < knobs.size(); ++i)
     {
         const auto& kp = knobPos[i];
-        if (! kp.black) continue;
+        if (! kp.lower) continue;
         const float v = knobs[i]->value01();
-        const float rad = kp.r + 7.0f;
-        Path bg; bg.addCentredArc (kp.x, kp.y, rad, rad, 0, degreesToRadians (-135.0f), degreesToRadians (135.0f), true);
-        g.setColour (Colour (0xff404444)); g.strokePath (bg, PathStrokeType (3.0f, PathStrokeType::curved, PathStrokeType::rounded));
+        const float rad = (kp.r + 7.0f) * LS;
+        const Point<float> c (v2::LX (kp.x), v2::LY (kp.y));
+        Path bg; bg.addCentredArc (c.x, c.y, rad, rad, 0, degreesToRadians (-135.0f), degreesToRadians (135.0f), true);
+        g.setColour (Colour (0xff404444)); g.strokePath (bg, PathStrokeType (3.0f * LS, PathStrokeType::curved, PathStrokeType::rounded));
         const bool bip = String (kp.id) == "speed" || String (kp.id) == "master";
         const float a0 = bip ? (String (kp.id) == "master" ? -135.0f + 270.0f * (24.0f / 36.0f) : 0.0f) : -135.0f;
         const float a1 = -135.0f + 270.0f * v;
         if (std::abs (a1 - a0) > 0.5f)
         {
-            Path fg; fg.addCentredArc (kp.x, kp.y, rad, rad, 0, degreesToRadians (jmin (a0, a1)), degreesToRadians (jmax (a0, a1)), true);
-            g.setColour (col::green); g.strokePath (fg, PathStrokeType (3.0f, PathStrokeType::curved, PathStrokeType::rounded));
+            Path fg; fg.addCentredArc (c.x, c.y, rad, rad, 0, degreesToRadians (jmin (a0, a1)), degreesToRadians (jmax (a0, a1)), true);
+            g.setColour (col::green); g.strokePath (fg, PathStrokeType (3.0f * LS, PathStrokeType::curved, PathStrokeType::rounded));
         }
     }
 }
@@ -627,11 +672,12 @@ void SpaceSonarEditor::endUndo()
 {
     if (! undoOpen) return;
     undoOpen = false;
-    if (proc.snapshot() != undoBefore) { proc.pushUndo (undoBefore); askRepaint ({ 1432, 26, 58, 44 }); }
+    if (proc.snapshot() != undoBefore) proc.pushUndo (undoBefore);
 }
 
 void SpaceSonarEditor::setParamUndoable (const char* id, float realValue)
 {
+    if (undoOpen) { proc.setParam (id, realValue); repaint(); return; }      // geste en cours : un seul point d'annulation
     const auto before = proc.snapshot();
     proc.setParam (id, realValue);
     if (proc.snapshot() != before) proc.pushUndo (before);
@@ -642,10 +688,11 @@ void SpaceSonarEditor::mouseMove (const MouseEvent& e)
 {
     if (e.eventComponent != this) return;
     const auto p = e.position / k();
+    const auto& s = geo::presetScreen;
     int z = 0;
-    if (Rectangle<float> (20, 29, 36, 38).contains (p)) z = 1;
-    else if (Rectangle<float> (384, 29, 36, 38).contains (p)) z = 2;
-    if (z != hoverZone) { hoverZone = z; askRepaint ({ 14, 22, 412, 52 }); }
+    if (s.withWidth (70).contains (p)) z = 1;
+    else if (s.withTrimmedLeft (s.getWidth() - 70).contains (p)) z = 2;
+    if (z != hoverZone) { hoverZone = z; askRepaint (s); }
 }
 
 void SpaceSonarEditor::mouseUp (const MouseEvent&) { endUndo(); }
@@ -658,64 +705,43 @@ void SpaceSonarEditor::mouseDown (const MouseEvent& e)
         return;
     }
     const auto p = e.position / k();
-    auto in = [&] (float x, float y, float w, float h) { return Rectangle<float> (x, y, w, h).contains (p); };
-    auto inC = [&] (float cx, float cy, float w, float h) { return Rectangle<float> (w, h).withCentre ({ cx, cy }).contains (p); };
     const bool rc = e.mods.isPopupMenu();
+    using v2::LS;
+    auto RC = [] (float w, float h, Point<float> c) { return Rectangle<float> (w * LS, h * LS).withCentre ({ v2::LX (c.x), v2::LY (c.y) }); };
 
-    // zones liées à un paramètre : clic droit = MIDI Learn
-    struct Zone { Rectangle<float> r; const char* id; };
-    const Zone zones[] = {
-        { { 1190, 26, 110, 44 }, "power" }, { Rectangle<float> (110, 26).withCentre ({ 905, 1046 }), "sync" },
-        { Rectangle<float> (80, 60).withCentre ({ 905, 1162 }), "stereo" }, { Rectangle<float> (170, 64).withCentre ({ 1120, 1062 }), "rateRange" },
-        { { 1278, 1032, 266, 28 }, "lfoWave" }, { { 1252, 696, 220, 84 }, "echoCancel" },
-        { { 128, 696, 140, 84 }, "inputSel" }, { { 276, 696, 154, 84 }, "inputSel" }, { { 438, 696, 140, 84 }, "inputSel" } };
-    const auto pf = unF (p);
-    auto inF = [&] (float x, float y, float w, float h) { return Rectangle<float> (x, y, w, h).contains (pf); };
-    if (rc)
+    // panneau du dessous : zones liées à un paramètre (clic droit = MIDI Learn)
+    if (stacked && p.y > v2::kFH)
     {
-        for (int zi = 0; zi < (int) std::size (zones); ++zi)
-            if ((zi >= 5 ? zones[zi].r.contains (pf) : zones[zi].r.contains (p))) { showParamMenu (zones[zi].id); return; }
-        if (! in (0, 0, 1600, 96)) showContextMenu();
+        struct Zone { Rectangle<float> r; const char* id; float v; };
+        const Zone zones[] = { { RC (110, 26, { 905, 1046 }), "sync", -1 }, { RC (80, 26, { 905, 1146 }), "stereo", 0 }, { RC (80, 26, { 905, 1178 }), "stereo", 1 },
+                               { RC (80, 26, { 1120, 1046 }), "rateRange", 0 }, { RC (66, 26, { 1080, 1078 }), "rateRange", 1 }, { RC (66, 26, { 1160, 1078 }), "rateRange", 2 },
+                               { RC (38, 26, { 1300, 1046 }), "lfoWave", 0 }, { RC (38, 26, { 1344, 1046 }), "lfoWave", 1 }, { RC (38, 26, { 1388, 1046 }), "lfoWave", 2 },
+                               { RC (38, 26, { 1432, 1046 }), "lfoWave", 3 }, { RC (38, 26, { 1476, 1046 }), "lfoWave", 4 }, { RC (38, 26, { 1520, 1046 }), "lfoWave", 5 } };
+        for (const auto& z : zones)
+            if (z.r.contains (p))
+            {
+                if (rc) { showParamMenu (z.id); return; }
+                beginUndo();
+                proc.setParam (z.id, z.v >= 0 ? z.v : (proc.prm.sync->load() > 0.5f ? 0.0f : 1.0f));
+                return;
+            }
+        if (rc) showContextMenu();
         return;
     }
 
-    // en-tête
-    if (in (20, 29, 400, 38))
+    // écran PRESETS : flèches aux bords, menu au milieu
+    const auto& s = geo::presetScreen;
+    if (s.contains (p))
     {
+        if (rc) { showPresetMenu(); return; }
         if (statusAlpha > 0.05f) { statusTime = -10.0; return; }
         beginUndo();
-        if (in (20, 29, 36, 38)) prevNextPreset (-1);
-        else if (in (384, 29, 36, 38)) prevNextPreset (1);
+        if (s.withWidth (70).contains (p)) prevNextPreset (-1);
+        else if (s.withTrimmedLeft (s.getWidth() - 70).contains (p)) prevNextPreset (1);
         else { undoOpen = false; showPresetMenu(); }
         return;
     }
-    if (in (1190, 26, 110, 44)) { setParamUndoable ("power", proc.prm.power->load() > 0.5f ? 0.0f : 1.0f); return; }
-    if (in (1314, 26, 52, 44) || in (1366, 26, 52, 44))
-    {
-        proc.switchAB (in (1314, 26, 52, 44) ? 0 : 1);
-        showStatus (proc.abSlot == 0 ? "SETTINGS A" : "SETTINGS B");
-        repaint();
-        return;
-    }
-    if (in (1432, 26, 29, 44)) { if (proc.undo()) showStatus ("UNDO"); repaint(); return; }
-    if (in (1461, 26, 29, 44)) { if (proc.redo()) showStatus ("REDO"); repaint(); return; }
-    if (in (1500, 26, 80, 44)) { showContextMenu(); return; }
-
-    beginUndo();
-    // bandeau des prises : choix de l'entrée, ECHO CANCEL
-    if (inF (128, 696, 140, 84)) { proc.setParam ("inputSel", 0); return; }
-    if (inF (276, 696, 154, 84)) { proc.setParam ("inputSel", 1); return; }
-    if (inF (438, 696, 140, 84)) { proc.setParam ("inputSel", 2); return; }
-    if (inF (1252, 696, 220, 84)) { proc.setParam ("echoCancel", proc.prm.echoCancel->load() > 0.5f ? 0.0f : 1.0f); return; }
-    // panneau étendu
-    if (inC (905, 1046, 110, 26)) { proc.setParam ("sync", proc.prm.sync->load() > 0.5f ? 0.0f : 1.0f); return; }
-    if (inC (905, 1146, 80, 26)) { proc.setParam ("stereo", 0); return; }
-    if (inC (905, 1178, 80, 26)) { proc.setParam ("stereo", 1); return; }
-    if (inC (1120, 1046, 80, 26)) { proc.setParam ("rateRange", 0); return; }
-    if (inC (1080, 1078, 66, 26)) { proc.setParam ("rateRange", 1); return; }
-    if (inC (1160, 1078, 66, 26)) { proc.setParam ("rateRange", 2); return; }
-    for (int kk = 0; kk < 6; ++kk)
-        if (inC (1300.0f + 44.0f * (float) kk, 1046, 38, 26)) { proc.setParam ("lfoWave", (float) kk); return; }
+    if (rc) showContextMenu();
 }
 
 //==============================================================================
@@ -769,7 +795,7 @@ void SpaceSonarEditor::showPresetMenu()
     }
     m.addSubMenu ("Load user preset", load);
     m.addSubMenu ("Save user preset", save);
-    const auto area = Rectangle<float> (20, 29, 400, 38).transformedBy (AffineTransform::scale (k())).getSmallestIntegerContainer();
+    const auto area = Rectangle<float> (1478, 152, 644, 59).transformedBy (AffineTransform::scale (k())).getSmallestIntegerContainer();
     m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (area)),
         [safe = Component::SafePointer<SpaceSonarEditor> (this)] (int r)
         {
@@ -828,6 +854,10 @@ PopupMenu SpaceSonarEditor::buildContextMenu (const String& paramId)
     menu.addSubMenu ("Load user preset", load);
     menu.addSubMenu ("Save user preset", save);
     menu.addSeparator();
+    menu.addItem (601, "Undo", ! proc.undoStack.empty());
+    menu.addItem (602, "Redo", ! proc.redoStack.empty());
+    menu.addItem (603, "Show tape panel (STACK)", true, stacked);
+    menu.addSeparator();
 
     PopupMenu settings;
     settings.addSectionHeader ("Input");
@@ -861,7 +891,7 @@ PopupMenu SpaceSonarEditor::buildContextMenu (const String& paramId)
     menu.addSeparator();
 
     const char* names[numSizes] = { "60 %", "75 %", "100 %" };
-    const int heights[numSizes] = { kH, 1050, 1400 };
+    const int heights[numSizes] = { heightFor (sizeWidth (0)), heightFor (sizeWidth (1)), heightFor (sizeWidth (2)) };
     menu.addSubMenu ("Plugin size", NineHandsWindow::sizeMenu (JucePlugin_Name, numSizes, names, heights, getHeight()));
     menu.addSubMenu ("Glow intensity", NineHandsWindow::glowMenu (roundToInt (glow * 100.0f)));
     return menu;
@@ -901,13 +931,23 @@ void SpaceSonarEditor::showContextMenu()
             else if (r == 530 || r == 531) pr.setParam ("stereo", (float) (r - 530));
             else if (r >= 1000 && r < 1100) pr.learnParam = (pr.learnParam.load() == r - 1000) ? -1 : r - 1000;
             else if (r == 1200) pr.learnParam = -1;
+            else if (r == 601) { if (pr.undo()) ed.showStatus ("UNDO"); ed.repaint(); return; }
+            else if (r == 602) { if (pr.redo()) ed.showStatus ("REDO"); ed.repaint(); return; }
+            else if (r == 603) { ed.setStacked (! ed.isStacked()); return; }
             else if (r == 1201) { pr.learnParam = -1; for (auto& x : pr.ccMap) x = -1; ed.showStatus ("ALL MIDI CLEARED"); }
             if (pr.snapshot() != before) pr.pushUndo (before);
             ed.repaint();
         });
 }
 
-void SpaceSonarEditor::showStatus (const String& s) { status = s; statusTime = nowMs(); }
+void SpaceSonarEditor::showStatus (const String& s)
+{
+    // la ligne d'etat remplace le nom tout de suite, sans fondu croise, et chaque nouvelle valeur est redessinee
+    const bool changed = s != status || statusAlpha < 1.0f || nameAlpha > 0.0f;
+    status = s; statusTime = nowMs();
+    statusAlpha = 1.0f; nameAlpha = 0.0f;
+    if (changed) askRepaint (geo::presetScreen.expanded (4));
+}
 
 //==============================================================================
 //  Ligne d'état
@@ -965,8 +1005,17 @@ void SpaceSonarEditor::timerCallback()
         if (std::abs (gl - glow) > 0.001f) { glow = gl; repaint(); }
     }
 
-    // réglages qui changent (souris, automation, MIDI) -> ligne d'état + redessin
+    // changement de preset (flèches, menu, A / B, MIDI) : les réglages chargés ne sont pas des réglages de l'utilisateur ;
+    // pas de ligne d'état, pas d'étoile « modifié » : le nom du nouveau preset s'affiche tout de suite, une seule fois
     auto& params = proc.getParameters();
+    if (const int ps = proc.presetSerial.load(); ps != lastPresetSerial)
+    {
+        lastPresetSerial = ps;
+        for (int i = 0; i < params.size() && i < (int) lastVals.size(); ++i) lastVals[(size_t) i] = params[i]->getValue();
+        if (t - statusTime > 150.0) { statusTime = -10.0; statusAlpha = 0.0f; nameAlpha = 1.0f; }   // (sauf message voulu : « SETTINGS A / B »)
+        repaint();
+    }
+    // réglages qui changent (souris, automation, MIDI) -> ligne d'état + redessin
     bool full = false;
     for (int i = 0; i < params.size() && i < (int) lastVals.size(); ++i)
     {
@@ -982,9 +1031,10 @@ void SpaceSonarEditor::timerCallback()
             if (rp->paramID == knobPos[kk].id)
             {
                 isKnob = true;
-                if (knobPos[kk].black) askRepaint (Rectangle<float> (knobPos[kk].r * 2 + 22, knobPos[kk].r * 2 + 22).withCentre ({ knobPos[kk].x, knobPos[kk].y }));
-                if (String (knobPos[kk].id) == "mode" || String (knobPos[kk].id) == "repeatRate" || String (knobPos[kk].id) == "speed")
-                    askRepaint ({ 50, 990, 750, 390 });
+                if (knobPos[kk].lower && stacked)
+                    askRepaint (Rectangle<float> ((knobPos[kk].r * 2 + 22) * v2::LS, (knobPos[kk].r * 2 + 22) * v2::LS).withCentre ({ v2::LX (knobPos[kk].x), v2::LY (knobPos[kk].y) }));
+                if (stacked && (String (knobPos[kk].id) == "mode" || String (knobPos[kk].id) == "repeatRate" || String (knobPos[kk].id) == "speed"))
+                    askRepaint ({ 0, v2::kFH, v2::kW * 0.5f, v2::kLH });
             }
         if (! isKnob) full = true;
     }
@@ -1001,35 +1051,54 @@ void SpaceSonarEditor::timerCallback()
     }
 
     // ligne d'état : ~2,5 s après le dernier mouvement, puis fondu vers la barre de presets
-    const float target = (t - statusTime < 2500.0) ? 1.0f : 0.0f;
-    const float na = target > statusAlpha ? jmin (target, statusAlpha + 0.28f) : jmax (target, statusAlpha - 0.11f);   // immobile une fois arrivé (sinon 100 / 89 % à chaque image = scintillement)
-    if (std::abs (na - statusAlpha) > 0.001f || (na > 0.0f && status != lastStatusDrawn)) { statusAlpha = na; lastStatusDrawn = status; askRepaint ({ 14, 22, 412, 52 }); }
+    //   (pas de fondu croise : la ligne d'etat s'efface, puis le nom du preset revient)
+    {
+        float ns = statusAlpha, nn = nameAlpha;
+        if (t - statusTime < 2500.0) { ns = 1.0f; nn = 0.0f; }
+        else if (ns > 0.0f)          ns = jmax (0.0f, ns - 0.11f);
+        else                         nn = jmin (1.0f, nn + 0.2f);
+        if (std::abs (ns - statusAlpha) > 0.001f || std::abs (nn - nameAlpha) > 0.001f)
+        { statusAlpha = ns; nameAlpha = nn; askRepaint (geo::presetScreen.expanded (4)); }
+    }
 
     // VU (aiguille), LED, vumètres
     const bool on = proc.prm.power->load() > 0.5f;
     const float pl = on ? jmin (1.0f, powerLevel + 0.45f) : jmax (0.0f, powerLevel - 0.28f);
-    if (std::abs (pl - powerLevel) > 0.001f) { powerLevel = pl; askRepaintFac ({ 1290, 594, 56, 56 }); }
+    if (std::abs (pl - powerLevel) > 0.001f) { powerLevel = pl; askRepaint (Rectangle<float> (140, 140).withCentre (geo::ledPower)); }
     {
         const float lvl = proc.vu.load();
         const float db = 20.0f * std::log10 (jmax (1.0e-5f, lvl / 0.9f)) + 18.0f;         // 0 VU = -18 dBFS
-        const float ang = on ? vuGeo::angleFor (db) : vuGeo::angleFor (-40.0f);
+        const float ang = on ? v2::vuAngle (db) : -29.7f;
         const float shown = vuAngle + (ang - vuAngle) * 0.35f;
-        if (std::abs (shown - vuAngle) > 0.03f) { vuAngle = shown; askRepaintFac (vuGeo::face); }
+        if (std::abs (shown - vuAngle) > 0.03f) { vuAngle = shown; askRepaint ({ 405, 355, 432, 300 }); }
     }
+    // niveaux lus depuis le dernier tic : -1 = aucun bloc audio recu (REAPER envoie l'audio par paquets) ;
+    // on garde alors l'affichage tel quel au lieu de le faire retomber puis remonter (scintillement des vu-metres)
+    float pkIn[2], pkOut[2];
+    for (int c = 0; c < 2; ++c) { pkIn[c] = proc.inPeak[c].exchange (-1.0f); pkOut[c] = proc.outPeak[c].exchange (-1.0f); }
+    const float pkHit = proc.peak.exchange (-1.0f);
+    const bool fresh = pkIn[0] >= 0.0f || pkIn[1] >= 0.0f || pkOut[0] >= 0.0f || pkOut[1] >= 0.0f || pkHit >= 0.0f;
+    meterIdle = fresh ? 0 : meterIdle + 1;
+    const bool hold = ! fresh && meterIdle < 5;                       // < ~165 ms sans audio : on attend le paquet suivant
+    if (! hold)
     {
-        const float pk = proc.peak.exchange (0.0f);
+        const float pk = jmax (0.0f, pkHit);
         const float tgt = pk > 0.89f ? 1.0f : 0.0f;
-        const float np = tgt > peakLevel ? 1.0f : jmax (0.0f, peakLevel - 0.12f);
-        if (std::abs (np - peakLevel) > 0.001f) { peakLevel = np; askRepaintFac ({ 172, 408, 56, 56 }); }
+        const float np = tgt >= peakLevel ? tgt : jmax (0.0f, peakLevel - 0.12f);   // immobile une fois arrive
+        if (std::abs (np - peakLevel) > 0.001f) { peakLevel = np; askRepaint (Rectangle<float> (140, 140).withCentre (geo::ledPeak)); }
     }
     bool meters = false;
-    for (int c = 0; c < 2; ++c)
+    for (int c = 0; c < 2 && ! hold; ++c)
     {
-        const float di = 20.0f * std::log10 (jmax (1.0e-6f, proc.inPeak[c].exchange (0.0f)));
-        const float dO = 20.0f * std::log10 (jmax (1.0e-6f, proc.outPeak[c].exchange (0.0f)));
+        const float pi = jmax (0.0f, pkIn[c]), po = jmax (0.0f, pkOut[c]);
+        if (pi > 0.944f) { clipIn[c] = t; meters = true; }            // > -0,5 dBFS : voyant de crête ~1,2 s
+        if (po > 0.944f) { clipOut[c] = t; meters = true; }
+        const float di = 20.0f * std::log10 (jmax (1.0e-6f, pi));
+        const float dO = 20.0f * std::log10 (jmax (1.0e-6f, po));
         const float ni = jmax (di, meterIn[c] - 1.6f), no = jmax (dO, meterOut[c] - 1.6f);
         if (std::abs (ni - meterIn[c]) > 0.05f || std::abs (no - meterOut[c]) > 0.05f) meters = true;
         meterIn[c] = jmax (-90.0f, ni); meterOut[c] = jmax (-90.0f, no);
     }
-    if (meters) askRepaint ({ 1070, 14, 90, 52 });
+    for (int c = 0; c < 2; ++c) if ((t - clipIn[c] > 1200.0 && t - clipIn[c] < 1300.0) || (t - clipOut[c] > 1200.0 && t - clipOut[c] < 1300.0)) meters = true;
+    if (meters) askRepaint ({ 930, 355, 160, 245 });
 }

@@ -59,9 +59,11 @@ public:
 
     //------------------------------------------------------------------ réglages de l'interface (enregistrés avec le projet)
     std::atomic<int> uiSizeIdx { -1 };       // -1 = taille par défaut (60 %)
+    std::atomic<bool> uiStack { false };     // panneau du dessous affiché (inverseur STACK)
     std::atomic<int> glowIdx { 2 };          // 25 / 50 / 75 / 100 %
     std::atomic<int> currentPreset { 0 };
     std::atomic<bool> presetDirty { false };
+    std::atomic<int> presetSerial { 0 };     // +1 a chaque chargement de preset (l'editeur n'affiche pas ces changements comme des reglages)
     juce::String presetName { "Default" };
 
     //------------------------------------------------------------------ presets

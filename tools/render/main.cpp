@@ -168,78 +168,51 @@ int main (int argc, char** argv)
         return 0;
     }
 
-    //---------------------------------------------------------- taille par defaut (60 %) sur un ecran 1x, sans agrandissement
-    if (argc > 1 && String (argv[1]) == "small")
+    //---------------------------------------------------------- potard tourne : ecran PRESETS image par image
+    if (argc > 1 && String (argv[1]) == "knobtest")
     {
         SpaceSonarProcessor p; p.setPlayConfigDetails (2, 2, fs, B); p.loadFactoryPreset (0); p.prepareToPlay (fs, B);
-        SpaceSonarEditor ed (p); ed.setSize (896, 784);
+        SpaceSonarEditor ed (p); ed.setSize (1080, 432);
         for (int i = 0; i < 12; ++i) ed.timerCallback();
-        for (int i = 0; i < 4; ++i) for (auto* c : ed.getChildren()) if (auto* kn = dynamic_cast<nh::Knob*> (c)) kn->forceTick();
-        ed.statusTime = -1.0e9; ed.statusAlpha = 0;
-        snap (ed, argc > 2 ? String (argv[2]) : String ("ss_60.png"), 1.0f);
-        return 0;
-    }
-
-    //---------------------------------------------------------- controle de l'aiguille : une image par graduation
-    if (argc > 1 && String (argv[1]) == "vucheck")
-    {
-        SpaceSonarProcessor p; p.setPlayConfigDetails (2, 2, fs, B); p.loadFactoryPreset (0); p.prepareToPlay (fs, B);
-        SpaceSonarEditor ed (p); ed.setSize (1600, 1400); ed.setTransform (AffineTransform::scale (3.0f));
-        for (int i = 0; i < 12; ++i) ed.timerCallback();
-        auto Fx = [] (float x) { return 800.0f + (x - 800.0f) * 1.12f; };
-        auto Fy = [] (float y) { return 780.0f + (y - 780.0f) * 1.12f; };
-        const Rectangle<int> area = Rectangle<float>::leftTopRightBottom (Fx (236), Fy (384), Fx (456), Fy (504)).toNearestInt();
-        const float dbs[8] = { -20, -10, -7, -5, -3, -1, 0, 3 };
-        for (int i = 0; i < 8; ++i)
+        File dir = File::getCurrentWorkingDirectory().getChildFile ("kt"); dir.deleteRecursively(); dir.createDirectory();
+        for (int f = 0; f < 40; ++f)
         {
-            ed.vuAngle = vuGeo::angleFor (dbs[i]); ed.repaint();
-            auto img = ed.createComponentSnapshot (area, true, 3.0f);
-            FileOutputStream os (File::getCurrentWorkingDirectory().getChildFile (String::formatted ("vuchk_%d.png", i))); PNGImageFormat png; png.writeImageToStream (img, os);
-        }
-        return 0;
-    }
-
-    //---------------------------------------------------------- GIF du VU-metre (images 30 i/s)
-    if (argc > 1 && String (argv[1]) == "vugif")
-    {
-        SpaceSonarProcessor p; p.setPlayConfigDetails (2, 2, fs, B);
-        p.loadFactoryPreset (0); p.prepareToPlay (fs, B);
-        SpaceSonarEditor ed (p); ed.setSize (1600, 1400); ed.setTransform (AffineTransform::scale (2.0f));
-        for (int i = 0; i < 12; ++i) ed.timerCallback();
-        for (int i = 0; i < 4; ++i) for (auto* c : ed.getChildren()) if (auto* kn = dynamic_cast<nh::Knob*> (c)) kn->forceTick();
-        ed.statusTime = -1.0e9; ed.statusAlpha = 0;
-        auto Fx = [] (float x) { return 800.0f + (x - 800.0f) * 1.12f; };
-        auto Fy = [] (float y) { return 780.0f + (y - 780.0f) * 1.12f; };
-        const Rectangle<int> area = Rectangle<float>::leftTopRightBottom (Fx (160), Fy (378), Fx (466), Fy (512)).toNearestInt();
-        TestGuitar gt (fs); AudioBuffer<float> buf (2, 160);
-        File dir = File::getCurrentWorkingDirectory().getChildFile ("vu_frames"); dir.deleteRecursively(); dir.createDirectory();
-        const int N = 300;                                    // 10 s
-        for (int f = 0; f < N; ++f)
-        {
-            if (f == 250) setP (p, "power", 0.0f);            // extinction a la fin : l'aiguille retombe
-            const float gain = f < 120 ? 0.6f : (f < 160 ? 1.6f : (f < 200 ? 3.5f : 0.6f));   // passage fort -> pic rouge
-            for (int b = 0; b < 10; ++b)                      // 1600 echantillons = 1/30 s
-            {
-                for (int i = 0; i < 160; ++i) { const float v = gt.next1() * gain; buf.setSample (0, i, v); buf.setSample (1, i, v); }
-                p.processBlock (buf, midi);
-            }
+            if (f < 25) setP (p, "bass", 2.0f + 0.25f * (float) f);
             ed.timerCallback();
-            auto img = ed.createComponentSnapshot (area, true, 2.0f);
-            FileOutputStream os (dir.getChildFile (String::formatted ("f%04d.png", f))); PNGImageFormat png; png.writeImageToStream (img, os);
+            for (auto* c : ed.getChildren()) if (auto* kn = dynamic_cast<nh::Knob*> (c)) kn->forceTick();
+            auto img = ed.createComponentSnapshot ({ 420, 30, 300, 50 }, true, 2.0f);
+            FileOutputStream os (dir.getChildFile (String::formatted ("f%02d.png", f))); PNGImageFormat png; png.writeImageToStream (img, os);
         }
-        std::cout << "ecrit " << N << " images\n";
         return 0;
     }
 
-    //---------------------------------------------------------- captures
-    auto shot = [&] (int preset, const String& name, std::function<void (SpaceSonarProcessor&)> tweak, int width)
+    //---------------------------------------------------------- STACK : image juste apres le basculement (fond direct) puis apres reconstruction du cache
+    if (argc > 1 && String (argv[1]) == "stacktest")
+    {
+        SpaceSonarProcessor p; p.setPlayConfigDetails (2, 2, fs, B); p.loadFactoryPreset (0); p.prepareToPlay (fs, B);
+        SpaceSonarEditor ed (p); ed.setSize (1080, 432);
+        for (int i = 0; i < 12; ++i) ed.timerCallback();
+        ed.setStacked (true);
+        snap (ed, "stk_a.png", 1.0f);
+        for (int i = 0; i < 12; ++i) ed.timerCallback();
+        snap (ed, "stk_b.png", 1.0f);
+        ed.setStacked (false);
+        snap (ed, "stk_c.png", 1.0f);
+        for (int i = 0; i < 12; ++i) ed.timerCallback();
+        snap (ed, "stk_d.png", 1.0f);
+        return 0;
+    }
+
+    //---------------------------------------------------------- captures (repere 3600 de large ; capture a 1800 px de large x 2 = resolution du design)
+    auto shot = [&] (int preset, const String& name, std::function<void (SpaceSonarProcessor&)> tweak, int width, bool stack, float scale)
     {
         SpaceSonarProcessor p; p.setPlayConfigDetails (2, 2, fs, B);
         p.loadFactoryPreset (preset);
         if (tweak) tweak (p);
+        p.uiStack = stack;
         p.prepareToPlay (fs, B);
-        SpaceSonarEditor ed (p); ed.setSize (width, width * 1400 / 1600);
-        ed.setTransform (AffineTransform::scale (2.0f));    // ecran 2x simule : caches construits a la resolution de la capture
+        SpaceSonarEditor ed (p); ed.setSize (width, (int) std::lround (width * (stack ? 0.7 : 0.4)));
+        ed.setTransform (AffineTransform::scale (scale));    // ecran HiDPI simule : caches construits a la resolution de la capture
         TestGuitar gt (fs); AudioBuffer<float> buf (2, B);
         for (int k = 0; k < (int) (3.0 * fs / B); ++k)
         {
@@ -250,16 +223,17 @@ int main (int argc, char** argv)
         for (int i = 0; i < 12; ++i) ed.timerCallback();
         for (int i = 0; i < 4; ++i) for (auto* c : ed.getChildren()) if (auto* kn = dynamic_cast<nh::Knob*> (c)) kn->forceTick();
         ed.statusTime = -1.0e9; ed.statusAlpha = 0;
-        snap (ed, name, 2.0f);
+        snap (ed, name, scale);
         if (name == "ss_default.png")
         {
-            ed.showStatus ("REPEAT RATE  5.0  \xc2\xb7  HEAD 3  372 ms"); ed.statusAlpha = 1.0f; snap (ed, "ss_status.png", 2.0f);
+            ed.showStatus (String::fromUTF8 ("REPEAT RATE  5.0  \xc2\xb7  HEAD 3  372 ms")); ed.statusAlpha = 1.0f; snap (ed, "ss_status.png", scale);
             snapMenu (ed, ed.buildContextMenu(), "menu_main.png");
             snapMenu (ed, ed.buildContextMenu ("repeatRate"), "menu_knob.png");
         }
     };
-    shot (0, "ss_default.png", {}, 1600);
-    shot (3, "ss_dub.png", [] (SpaceSonarProcessor& p) { setP (p, "inputSel", 0.0f); }, 1600);
-    shot (5, "ss_single_reverb_only.png", [] (SpaceSonarProcessor& p) { setP (p, "stereo", 0.0f); setP (p, "echoCancel", 1.0f); }, 896);
+    shot (0, "ss_default.png", {}, 1800, false, 2.0f);
+    shot (0, "ss_stack.png", {}, 1800, true, 2.0f);
+    shot (3, "ss_dub.png", [] (SpaceSonarProcessor& p) { setP (p, "inputSel", 0.0f); }, 1800, true, 2.0f);
+    shot (5, "ss_single_reverb_only.png", [] (SpaceSonarProcessor& p) { setP (p, "stereo", 0.0f); setP (p, "echoCancel", 1.0f); setP (p, "power", 1.0f); }, 1080, true, 1.0f);
     return 0;
 }

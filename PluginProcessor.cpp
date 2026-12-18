@@ -352,16 +352,22 @@ static bool isPresetParam (const String& id) { return id != "power" && id != "ec
 void SpaceSonarProcessor::loadFactoryPreset (int index)
 {
     const auto& fp = factoryPresets()[(size_t) jlimit (0, (int) factoryPresets().size() - 1, index)];
+    // chaque réglage passe directement à sa valeur finale (valeur du preset, sinon valeur par défaut) :
+    // avant, tout repassait d'abord par la valeur par défaut, et le moteur audio pouvait traiter un bloc
+    // avec ces valeurs intermédiaires (creux de niveau : vu-mètres qui retombent, petit accroc dans le son)
     for (auto* p : getParameters())
         if (auto* wp = dynamic_cast<RangedAudioParameter*> (p))
             if (isPresetParam (wp->paramID))
-                wp->setValueNotifyingHost (wp->getDefaultValue());
-    for (const auto& kv : fp.values)
-        if (auto* p = apvts.getParameter (kv.first))
-            p->setValueNotifyingHost (p->convertTo0to1 (kv.second));
+            {
+                float v = wp->getDefaultValue();
+                for (const auto& kv : fp.values)
+                    if (wp->paramID == kv.first) { v = wp->convertTo0to1 (kv.second); break; }
+                if (std::abs (wp->getValue() - v) > 1.0e-6f) wp->setValueNotifyingHost (v);
+            }
     currentPreset = index;
     presetName = fp.name;
     presetDirty = false;
+    ++presetSerial;
 }
 
 ValueTree SpaceSonarProcessor::savePresetTree() const
@@ -383,6 +389,7 @@ void SpaceSonarProcessor::loadPresetTree (const ValueTree& t, const String& name
     presetName = name;
     currentPreset = -1;
     presetDirty = false;
+    ++presetSerial;
 }
 
 File SpaceSonarProcessor::userPresetFile (int slot)
@@ -425,6 +432,7 @@ void SpaceSonarProcessor::getStateInformation (MemoryBlock& dest)
 {
     auto state = apvts.copyState();
     state.setProperty ("uiSize", uiSizeIdx.load(), nullptr);
+    state.setProperty ("uiStack", uiStack.load(), nullptr);
     state.setProperty ("glow", glowIdx.load(), nullptr);
     state.setProperty ("preset", currentPreset.load(), nullptr);
     state.setProperty ("presetName", presetName, nullptr);
@@ -446,6 +454,7 @@ void SpaceSonarProcessor::setStateInformation (const void* data, int size)
         if (! t.isValid()) return;
         apvts.replaceState (t);
         uiSizeIdx     = (int) t.getProperty ("uiSize", -1);
+        uiStack       = (bool) t.getProperty ("uiStack", false);
         glowIdx       = (int) t.getProperty ("glow", 2);
         currentPreset = (int) t.getProperty ("preset", 0);
         presetName    = t.getProperty ("presetName", "Default").toString();
