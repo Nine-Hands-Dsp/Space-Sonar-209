@@ -6,13 +6,21 @@ add_subdirectory(${JUCE_DIR} JUCE)
 set(W ${CMAKE_CURRENT_SOURCE_DIR}/../..)
 file(STRINGS ${W}/CMakeLists.txt SS_PRJ REGEX "^project\\(SpaceSonar209 VERSION")
 string(REGEX MATCH "[0-9]+\\.[0-9]+\\.[0-9]+" SS_VER "${SS_PRJ}")
-juce_add_binary_data(SpaceSonarAssets SOURCES ${W}/logo/NineHandsLogoBlack.svg
+juce_add_binary_data(SpaceSonarAssets SOURCES
   ${W}/fonts/Poppins-Regular.ttf ${W}/fonts/Poppins-Medium.ttf ${W}/fonts/Poppins-Bold.ttf ${W}/fonts/Poppins-Light.ttf
-  ${W}/assets/background.jpg
-  ${W}/assets/knob_chrome_shadow.png ${W}/assets/knob_chrome_crown.png ${W}/assets/knob_chrome_cap.png ${W}/assets/knob_chrome_marker.png ${W}/assets/knob_chrome_highlight.png
-  ${W}/assets/knob_selector_marker.png
   ${W}/assets/knob_black_shadow.png ${W}/assets/knob_black_cap.png ${W}/assets/knob_black_marker.png ${W}/assets/knob_black_highlight.png
-  ${W}/assets/toggle_strip.png ${W}/assets/led_red_off.png ${W}/assets/led_red_on.png ${W}/assets/slide_button.png)
+  ${W}/assets/v2/front_bg.png ${W}/assets/v2/glass_presets_1dark.png ${W}/assets/v2/glass_presets_2light.png
+  ${W}/assets/v2/glass_vu_in_L_1dark.png ${W}/assets/v2/glass_vu_in_L_2light.png ${W}/assets/v2/glass_vu_in_R_1dark.png
+  ${W}/assets/v2/glass_vu_in_R_2light.png ${W}/assets/v2/glass_vu_needle_1dark.png ${W}/assets/v2/glass_vu_needle_2light.png
+  ${W}/assets/v2/glass_vu_out_L_1dark.png ${W}/assets/v2/glass_vu_out_L_2light.png ${W}/assets/v2/glass_vu_out_R_1dark.png
+  ${W}/assets/v2/glass_vu_out_R_2light.png ${W}/assets/v2/knob_center.png ${W}/assets/v2/knob_crown.png
+  ${W}/assets/v2/knob_indicator.png ${W}/assets/v2/knob_reflect.png ${W}/assets/v2/led_off.png
+  ${W}/assets/v2/led_on.png ${W}/assets/v2/lower_bg.jpg ${W}/assets/v2/needle_shadow.png
+  ${W}/assets/v2/needle_white.png ${W}/assets/v2/switch2_L.png ${W}/assets/v2/switch2_R.png
+  ${W}/assets/v2/switch2small_L.png ${W}/assets/v2/switch2small_R.png ${W}/assets/v2/switch3_C.png
+  ${W}/assets/v2/switch3_L.png ${W}/assets/v2/switch3_R.png ${W}/assets/v2/toggle_off.png
+  ${W}/assets/v2/toggle_on.png ${W}/assets/v2/vu_digital_gradient_15x209.png ${W}/assets/v2/vu_digital_peak_off_13x5.png
+  ${W}/assets/v2/vu_digital_peak_on_13x5.png)
 juce_add_console_app(SpaceSonarRender PRODUCT_NAME "SpaceSonarRender")
 target_sources(SpaceSonarRender PRIVATE main.cpp ${W}/PluginProcessor.cpp ${W}/PluginEditor.cpp ${W}/WindowMinSize.cpp)
 target_include_directories(SpaceSonarRender PRIVATE ${W})

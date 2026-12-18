@@ -6,7 +6,7 @@ if(APPLE)
   set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "" FORCE)
 endif()
 
-project(SpaceSonar209 VERSION 1.0.6)
+project(SpaceSonar209 VERSION 2.0.8)
 
 include(FetchContent)
 FetchContent_Declare(JUCE
@@ -16,13 +16,17 @@ FetchContent_Declare(JUCE
 FetchContent_MakeAvailable(JUCE)
 
 juce_add_binary_data(SpaceSonarAssets SOURCES
-  logo/NineHandsLogoBlack.svg
   fonts/Poppins-Regular.ttf fonts/Poppins-Medium.ttf fonts/Poppins-Bold.ttf fonts/Poppins-Light.ttf
-  assets/background.jpg
-  assets/knob_chrome_shadow.png assets/knob_chrome_crown.png assets/knob_chrome_cap.png assets/knob_chrome_marker.png assets/knob_chrome_highlight.png
-  assets/knob_selector_marker.png
   assets/knob_black_shadow.png assets/knob_black_cap.png assets/knob_black_marker.png assets/knob_black_highlight.png
-  assets/toggle_strip.png assets/led_red_off.png assets/led_red_on.png assets/slide_button.png)
+  assets/v2/front_bg.png assets/v2/glass_presets_1dark.png assets/v2/glass_presets_2light.png assets/v2/glass_vu_in_L_1dark.png
+  assets/v2/glass_vu_in_L_2light.png assets/v2/glass_vu_in_R_1dark.png assets/v2/glass_vu_in_R_2light.png assets/v2/glass_vu_needle_1dark.png
+  assets/v2/glass_vu_needle_2light.png assets/v2/glass_vu_out_L_1dark.png assets/v2/glass_vu_out_L_2light.png assets/v2/glass_vu_out_R_1dark.png
+  assets/v2/glass_vu_out_R_2light.png assets/v2/knob_center.png assets/v2/knob_crown.png assets/v2/knob_indicator.png
+  assets/v2/knob_reflect.png assets/v2/led_off.png assets/v2/led_on.png assets/v2/lower_bg.jpg
+  assets/v2/needle_shadow.png assets/v2/needle_white.png assets/v2/switch2_L.png assets/v2/switch2_R.png
+  assets/v2/switch2small_L.png assets/v2/switch2small_R.png assets/v2/switch3_C.png assets/v2/switch3_L.png
+  assets/v2/switch3_R.png assets/v2/toggle_off.png assets/v2/toggle_on.png assets/v2/vu_digital_gradient_15x209.png
+  assets/v2/vu_digital_peak_off_13x5.png assets/v2/vu_digital_peak_on_13x5.png)
 
 juce_add_plugin(SpaceSonar209
   VERSION ${PROJECT_VERSION}

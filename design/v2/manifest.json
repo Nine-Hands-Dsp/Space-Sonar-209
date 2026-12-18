@@ -1,0 +1,829 @@
+{
+  "project": "SpaceSonar209",
+  "design_canvas": {
+    "width": 3600,
+    "height": 1440,
+    "unit": "px",
+    "note": "toutes les coordonnees sont des pixels de la maquette 3600x1440, origine en haut a gauche, valeurs flottantes conservees"
+  },
+  "light": {
+    "direction": "haut-gauche",
+    "azimuth_deg": 45,
+    "elevation_deg": 45,
+    "vector_xyz": [
+      -0.5,
+      -0.5,
+      0.7071
+    ]
+  },
+  "colors": {
+    "black": "#0E0E0E",
+    "green": "#317F37",
+    "white": "#FFFFFF",
+    "vu_scale_red_rect": "#F00C3F",
+    "vu_scale_red_text": "#E2254B",
+    "screen_bg_digital": "#232323",
+    "screen_bg_presets": "#000000"
+  },
+  "background": {
+    "file": "background/SpaceSonar209_Background_3600x1440.png",
+    "alpha": "coins arrondis transparents (rayon 37.18)"
+  },
+  "draw_order": [
+    "background",
+    "knobs",
+    "switches",
+    "toggles",
+    "leds",
+    "vu_digital_gradients_and_peaks",
+    "vu_needle_shadow",
+    "vu_needle",
+    "preset_text",
+    "overlays_glass"
+  ],
+  "static_baked_in_background": [
+    "peinture noir/vert/blanc",
+    "graduations des potards",
+    "jacks (5)",
+    "textes",
+    "biseaux",
+    "decoupes noires 3 px",
+    "ombres et occlusions de tous les elements dynamiques",
+    "motif du vu-metre a aiguille",
+    "fenetres colorables et trait de crete (eteint) des vu numeriques",
+    "fond noir de l ecran presets"
+  ],
+  "jacks_static": [
+    [
+      233,
+      1297.52
+    ],
+    [
+      621,
+      1297.52
+    ],
+    [
+      1009,
+      1297.52
+    ],
+    [
+      2590.92,
+      1297.52
+    ],
+    [
+      3367.0,
+      1297.52
+    ]
+  ],
+  "knob_sheets": {
+    "central_320": {
+      "file": "sprites/knobs/knob_central_320_range-150_150.png",
+      "frame_px": 320,
+      "frames": 128,
+      "columns": 16,
+      "rows": 8,
+      "angle_min_deg": -150,
+      "angle_max_deg": 150
+    },
+    "small_200": {
+      "file": "sprites/knobs/knob_small_200_range-135_135.png",
+      "frame_px": 200,
+      "frames": 128,
+      "columns": 16,
+      "rows": 8,
+      "angle_min_deg": -135,
+      "angle_max_deg": 135
+    },
+    "small_190": {
+      "file": "sprites/knobs/knob_small_190_range-135_135.png",
+      "frame_px": 190,
+      "frames": 128,
+      "columns": 16,
+      "rows": 8,
+      "angle_min_deg": -135,
+      "angle_max_deg": 135
+    }
+  },
+  "overlays_glass": {
+    "presets": {
+      "x": 1476,
+      "y": 150,
+      "w": 648,
+      "h": 63,
+      "dark": "overlays_glass/glass_presets_1dark.png",
+      "light": "overlays_glass/glass_presets_2light.png"
+    },
+    "vu_in_L": {
+      "x": 940,
+      "y": 360,
+      "w": 22,
+      "h": 239,
+      "dark": "overlays_glass/glass_vu_in_L_1dark.png",
+      "light": "overlays_glass/glass_vu_in_L_2light.png"
+    },
+    "vu_in_R": {
+      "x": 966,
+      "y": 360,
+      "w": 22,
+      "h": 239,
+      "dark": "overlays_glass/glass_vu_in_R_1dark.png",
+      "light": "overlays_glass/glass_vu_in_R_2light.png"
+    },
+    "vu_out_L": {
+      "x": 1031,
+      "y": 360,
+      "w": 22,
+      "h": 239,
+      "dark": "overlays_glass/glass_vu_out_L_1dark.png",
+      "light": "overlays_glass/glass_vu_out_L_2light.png"
+    },
+    "vu_out_R": {
+      "x": 1057,
+      "y": 360,
+      "w": 22,
+      "h": 239,
+      "dark": "overlays_glass/glass_vu_out_R_1dark.png",
+      "light": "overlays_glass/glass_vu_out_R_2light.png"
+    },
+    "vu_needle": {
+      "x": 411,
+      "y": 363,
+      "w": 420,
+      "h": 286,
+      "dark": "overlays_glass/glass_vu_needle_1dark.png",
+      "light": "overlays_glass/glass_vu_needle_2light.png"
+    }
+  },
+  "sprites": {
+    "toggle_OFF": {
+      "file": "sprites/toggles/toggle_off.png",
+      "w": 91,
+      "h": 111,
+      "anchor_x": 45.1015625,
+      "anchor_y": 46.33796296296296,
+      "washer_diameter": 90
+    },
+    "toggle_ON": {
+      "file": "sprites/toggles/toggle_on.png",
+      "w": 93,
+      "h": 120,
+      "anchor_x": 46.33854166666666,
+      "anchor_y": 73.37962962962963,
+      "washer_diameter": 90
+    },
+    "switch3_L": {
+      "file": "sprites/switches/switch3_L.png",
+      "w": 188,
+      "h": 73,
+      "exact_w": 188.28,
+      "exact_h": 73.0
+    },
+    "switch3_C": {
+      "file": "sprites/switches/switch3_C.png",
+      "w": 188,
+      "h": 73,
+      "exact_w": 188.28,
+      "exact_h": 73.0
+    },
+    "switch3_R": {
+      "file": "sprites/switches/switch3_R.png",
+      "w": 188,
+      "h": 73,
+      "exact_w": 188.28,
+      "exact_h": 73.0
+    },
+    "switch2_L": {
+      "file": "sprites/switches/switch2_L.png",
+      "w": 140,
+      "h": 73,
+      "exact_w": 140.43,
+      "exact_h": 73.0
+    },
+    "switch2_R": {
+      "file": "sprites/switches/switch2_R.png",
+      "w": 140,
+      "h": 73,
+      "exact_w": 140.43,
+      "exact_h": 73.0
+    },
+    "switch2small_L": {
+      "file": "sprites/switches/switch2small_L.png",
+      "w": 127,
+      "h": 66,
+      "exact_w": 127.31,
+      "exact_h": 66.0
+    },
+    "switch2small_R": {
+      "file": "sprites/switches/switch2small_R.png",
+      "w": 127,
+      "h": 66,
+      "exact_w": 127.31,
+      "exact_h": 66.0
+    },
+    "led": {
+      "on": "sprites/leds/led_on.png",
+      "off_derived": "sprites/leds/led_off_derived.png",
+      "w": 42,
+      "h": 42,
+      "visible_radius": 21
+    },
+    "vu_digital": {
+      "gradient": "sprites/vu_digital/vu_digital_gradient_15x209.png",
+      "peak_on": "sprites/vu_digital/vu_digital_peak_on_13x5.png",
+      "peak_off": "sprites/vu_digital/vu_digital_peak_off_13x5.png"
+    },
+    "needle": {
+      "file": "sprites/vu_needle/needle_white.png",
+      "w": 10,
+      "h": 167,
+      "pivot_in_sprite": [
+        5.0,
+        320.7
+      ],
+      "shadow": "sprites/vu_needle/needle_shadow.png",
+      "shadow_pivot_in_sprite": [
+        21.0,
+        336.7
+      ],
+      "shadow_offset_px": [
+        4,
+        4
+      ],
+      "r_inner": 157.0,
+      "r_outer": 317.7
+    }
+  },
+  "elements": [
+    {
+      "id": "knob_mode_selector",
+      "type": "knob",
+      "label_hint": "MODE SELECTOR",
+      "center": [
+        1486.5,
+        720.0
+      ],
+      "radius": 160,
+      "frame_px": 320,
+      "sheet": "central_320",
+      "draw_top_left": [
+        1326.5,
+        560.0
+      ],
+      "frame_index": "round(normalized_value*(frames-1))"
+    },
+    {
+      "id": "knob_bass",
+      "type": "knob",
+      "label_hint": "BASS",
+      "center": [
+        2060,
+        566.19
+      ],
+      "radius": 100,
+      "frame_px": 200,
+      "sheet": "small_200",
+      "draw_top_left": [
+        1960,
+        466.19000000000005
+      ],
+      "frame_index": "round(normalized_value*(frames-1))"
+    },
+    {
+      "id": "knob_treble",
+      "type": "knob",
+      "label_hint": "TREBLE",
+      "center": [
+        2400,
+        566.19
+      ],
+      "radius": 95,
+      "frame_px": 190,
+      "sheet": "small_190",
+      "draw_top_left": [
+        2305,
+        471.19000000000005
+      ],
+      "frame_index": "round(normalized_value*(frames-1))"
+    },
+    {
+      "id": "knob_reverb_volume",
+      "type": "knob",
+      "label_hint": "REVERB VOLUME",
+      "center": [
+        2740,
+        566.19
+      ],
+      "radius": 100,
+      "frame_px": 200,
+      "sheet": "small_200",
+      "draw_top_left": [
+        2640,
+        466.19000000000005
+      ],
+      "frame_index": "round(normalized_value*(frames-1))"
+    },
+    {
+      "id": "knob_repeat_rate",
+      "type": "knob",
+      "label_hint": "REPEAT RATE",
+      "center": [
+        2060,
+        952.19
+      ],
+      "radius": 100,
+      "frame_px": 200,
+      "sheet": "small_200",
+      "draw_top_left": [
+        1960,
+        852.19
+      ],
+      "frame_index": "round(normalized_value*(frames-1))"
+    },
+    {
+      "id": "knob_intensity",
+      "type": "knob",
+      "label_hint": "INTENSITY",
+      "center": [
+        2400,
+        952.19
+      ],
+      "radius": 100,
+      "frame_px": 200,
+      "sheet": "small_200",
+      "draw_top_left": [
+        2300,
+        852.19
+      ],
+      "frame_index": "round(normalized_value*(frames-1))"
+    },
+    {
+      "id": "knob_echo_volume",
+      "type": "knob",
+      "label_hint": "ECHO VOLUME",
+      "center": [
+        2740,
+        952.19
+      ],
+      "radius": 100,
+      "frame_px": 200,
+      "sheet": "small_200",
+      "draw_top_left": [
+        2640,
+        852.19
+      ],
+      "frame_index": "round(normalized_value*(frames-1))"
+    },
+    {
+      "id": "knob_mic_volume",
+      "type": "knob",
+      "label_hint": "MIC VOLUME",
+      "center": [
+        233,
+        952.19
+      ],
+      "radius": 100,
+      "frame_px": 200,
+      "sheet": "small_200",
+      "draw_top_left": [
+        133,
+        852.19
+      ],
+      "frame_index": "round(normalized_value*(frames-1))"
+    },
+    {
+      "id": "knob_from_pa_volume",
+      "type": "knob",
+      "label_hint": "FROM P.A. VOLUME",
+      "center": [
+        621,
+        952.19
+      ],
+      "radius": 100,
+      "frame_px": 200,
+      "sheet": "small_200",
+      "draw_top_left": [
+        521,
+        852.19
+      ],
+      "frame_index": "round(normalized_value*(frames-1))"
+    },
+    {
+      "id": "knob_instrument_volume",
+      "type": "knob",
+      "label_hint": "INSTRUMENT VOLUME",
+      "center": [
+        1009,
+        952.19
+      ],
+      "radius": 100,
+      "frame_px": 200,
+      "sheet": "small_200",
+      "draw_top_left": [
+        909,
+        852.19
+      ],
+      "frame_index": "round(normalized_value*(frames-1))"
+    },
+    {
+      "id": "switch_echo_normal",
+      "type": "switch_2pos",
+      "label_hint": "ECHO / NORMAL",
+      "rect": [
+        1299.52,
+        1261.02,
+        140.43,
+        73
+      ],
+      "states": [
+        "L",
+        "R"
+      ],
+      "sprite_prefix": "switch2",
+      "state_in_reference": "L"
+    },
+    {
+      "id": "switch_input_source",
+      "type": "switch_3pos",
+      "label_hint": "MIC / P.A. / INST",
+      "rect": [
+        1705.86,
+        1261.02,
+        188.28,
+        73
+      ],
+      "states": [
+        "L",
+        "C",
+        "R"
+      ],
+      "sprite_prefix": "switch3",
+      "state_in_reference": "C"
+    },
+    {
+      "id": "switch_output_level",
+      "type": "switch_3pos",
+      "label_hint": "H / M / L",
+      "rect": [
+        2135.82,
+        1261.02,
+        188.28,
+        73
+      ],
+      "states": [
+        "L",
+        "C",
+        "R"
+      ],
+      "sprite_prefix": "switch3",
+      "state_in_reference": "R"
+    },
+    {
+      "id": "switch_echo_cancel",
+      "type": "switch_2pos",
+      "label_hint": "ECHO / NORMAL (ECHO CANCEL)",
+      "rect": [
+        2935.93,
+        1261.02,
+        140.43,
+        73
+      ],
+      "states": [
+        "L",
+        "R"
+      ],
+      "sprite_prefix": "switch2",
+      "state_in_reference": "L"
+    },
+    {
+      "id": "switch_preset_ab",
+      "type": "switch_2pos",
+      "label_hint": "A / B",
+      "rect": [
+        2676.36,
+        148.92,
+        127.31,
+        66
+      ],
+      "states": [
+        "L",
+        "R"
+      ],
+      "sprite_prefix": "switch2small",
+      "state_in_reference": "L"
+    },
+    {
+      "id": "toggle_stack",
+      "type": "toggle",
+      "label_hint": "STACK",
+      "center": [
+        3064,
+        913.0
+      ],
+      "washer_diameter": 90,
+      "sprites": {
+        "ON": "sprites/toggles/toggle_on.png",
+        "OFF": "sprites/toggles/toggle_off.png"
+      },
+      "draw_top_left": {
+        "ON": [
+          3017.6614583333335,
+          839.6203703703703
+        ],
+        "OFF": [
+          3018.8984375,
+          866.6620370370371
+        ]
+      },
+      "state_in_reference": "OFF",
+      "note": "ombre portee du disque deja cuite dans le fond; le teton ne projette aucune ombre"
+    },
+    {
+      "id": "toggle_power",
+      "type": "toggle",
+      "label_hint": "POWER",
+      "center": [
+        3306,
+        913.0
+      ],
+      "washer_diameter": 90,
+      "sprites": {
+        "ON": "sprites/toggles/toggle_on.png",
+        "OFF": "sprites/toggles/toggle_off.png"
+      },
+      "draw_top_left": {
+        "ON": [
+          3259.6614583333335,
+          839.6203703703703
+        ],
+        "OFF": [
+          3260.8984375,
+          866.6620370370371
+        ]
+      },
+      "state_in_reference": "ON",
+      "note": "ombre portee du disque deja cuite dans le fond; le teton ne projette aucune ombre"
+    },
+    {
+      "id": "led_peak_level",
+      "type": "led",
+      "label_hint": "PEAK LEVEL",
+      "center": [
+        233.0,
+        562.86
+      ],
+      "visible_radius": 21,
+      "draw_top_left": [
+        212.0,
+        541.86
+      ],
+      "sprites": {
+        "on": "sprites/leds/led_on.png",
+        "off_derived": "sprites/leds/led_off_derived.png"
+      }
+    },
+    {
+      "id": "led_stack",
+      "type": "led",
+      "label_hint": "STACK",
+      "center": [
+        3064.0,
+        562.86
+      ],
+      "visible_radius": 21,
+      "draw_top_left": [
+        3043.0,
+        541.86
+      ],
+      "sprites": {
+        "on": "sprites/leds/led_on.png",
+        "off_derived": "sprites/leds/led_off_derived.png"
+      }
+    },
+    {
+      "id": "led_power",
+      "type": "led",
+      "label_hint": "POWER",
+      "center": [
+        3306.0,
+        562.86
+      ],
+      "visible_radius": 21,
+      "draw_top_left": [
+        3285.0,
+        541.86
+      ],
+      "sprites": {
+        "on": "sprites/leds/led_on.png",
+        "off_derived": "sprites/leds/led_off_derived.png"
+      }
+    },
+    {
+      "id": "vu_digital_in_L",
+      "type": "vu_digital_bar",
+      "channel": "in_L",
+      "slot_rect": [
+        943.69,
+        381.03,
+        15,
+        209.42
+      ],
+      "level_from_bottom_in_reference": 0.78,
+      "gradient_sprite": "sprites/vu_digital/vu_digital_gradient_15x209.png",
+      "gradient_draw_top_left": [
+        943.69,
+        381.03
+      ],
+      "peak_sprites": {
+        "on": "sprites/vu_digital/vu_digital_peak_on_13x5.png",
+        "off": "sprites/vu_digital/vu_digital_peak_off_13x5.png"
+      },
+      "peak_draw_top_left": [
+        944.8900000000001,
+        366.84
+      ],
+      "glass": {
+        "x": 940,
+        "y": 360,
+        "w": 22,
+        "h": 239,
+        "dark": "overlays_glass/glass_vu_in_L_1dark.png",
+        "light": "overlays_glass/glass_vu_in_L_2light.png"
+      },
+      "draw_rule": "dessiner le degrade COMPLET en position fixe, clippe de y=(bas-niveau*hauteur) jusqu au bas de la fenetre; le degrade ne s etire pas avec le niveau"
+    },
+    {
+      "id": "vu_digital_in_R",
+      "type": "vu_digital_bar",
+      "channel": "in_R",
+      "slot_rect": [
+        969.01,
+        381.03,
+        15,
+        209.42
+      ],
+      "level_from_bottom_in_reference": 0.72,
+      "gradient_sprite": "sprites/vu_digital/vu_digital_gradient_15x209.png",
+      "gradient_draw_top_left": [
+        969.01,
+        381.03
+      ],
+      "peak_sprites": {
+        "on": "sprites/vu_digital/vu_digital_peak_on_13x5.png",
+        "off": "sprites/vu_digital/vu_digital_peak_off_13x5.png"
+      },
+      "peak_draw_top_left": [
+        970.21,
+        366.84
+      ],
+      "glass": {
+        "x": 966,
+        "y": 360,
+        "w": 22,
+        "h": 239,
+        "dark": "overlays_glass/glass_vu_in_R_1dark.png",
+        "light": "overlays_glass/glass_vu_in_R_2light.png"
+      },
+      "draw_rule": "dessiner le degrade COMPLET en position fixe, clippe de y=(bas-niveau*hauteur) jusqu au bas de la fenetre; le degrade ne s etire pas avec le niveau"
+    },
+    {
+      "id": "vu_digital_out_L",
+      "type": "vu_digital_bar",
+      "channel": "out_L",
+      "slot_rect": [
+        1033.99,
+        381.03,
+        15,
+        209.42
+      ],
+      "level_from_bottom_in_reference": 0.56,
+      "gradient_sprite": "sprites/vu_digital/vu_digital_gradient_15x209.png",
+      "gradient_draw_top_left": [
+        1033.99,
+        381.03
+      ],
+      "peak_sprites": {
+        "on": "sprites/vu_digital/vu_digital_peak_on_13x5.png",
+        "off": "sprites/vu_digital/vu_digital_peak_off_13x5.png"
+      },
+      "peak_draw_top_left": [
+        1035.19,
+        366.84
+      ],
+      "glass": {
+        "x": 1031,
+        "y": 360,
+        "w": 22,
+        "h": 239,
+        "dark": "overlays_glass/glass_vu_out_L_1dark.png",
+        "light": "overlays_glass/glass_vu_out_L_2light.png"
+      },
+      "draw_rule": "dessiner le degrade COMPLET en position fixe, clippe de y=(bas-niveau*hauteur) jusqu au bas de la fenetre; le degrade ne s etire pas avec le niveau"
+    },
+    {
+      "id": "vu_digital_out_R",
+      "type": "vu_digital_bar",
+      "channel": "out_R",
+      "slot_rect": [
+        1059.31,
+        381.03,
+        15,
+        209.42
+      ],
+      "level_from_bottom_in_reference": 0.61,
+      "gradient_sprite": "sprites/vu_digital/vu_digital_gradient_15x209.png",
+      "gradient_draw_top_left": [
+        1059.31,
+        381.03
+      ],
+      "peak_sprites": {
+        "on": "sprites/vu_digital/vu_digital_peak_on_13x5.png",
+        "off": "sprites/vu_digital/vu_digital_peak_off_13x5.png"
+      },
+      "peak_draw_top_left": [
+        1060.51,
+        366.84
+      ],
+      "glass": {
+        "x": 1057,
+        "y": 360,
+        "w": 22,
+        "h": 239,
+        "dark": "overlays_glass/glass_vu_out_R_1dark.png",
+        "light": "overlays_glass/glass_vu_out_R_2light.png"
+      },
+      "draw_rule": "dessiner le degrade COMPLET en position fixe, clippe de y=(bas-niveau*hauteur) jusqu au bas de la fenetre; le degrade ne s etire pas avec le niveau"
+    },
+    {
+      "id": "vu_needle",
+      "type": "needle_meter",
+      "pivot": [
+        621.0,
+        780.0
+      ],
+      "rest_angle_deg": -29.7,
+      "range_deg_assumed": [
+        -29.7,
+        29.7
+      ],
+      "angle_convention": "0 = vertical vers le haut, sens horaire positif",
+      "needle_sprite": {
+        "file": "sprites/vu_needle/needle_white.png",
+        "w": 10,
+        "h": 167,
+        "pivot_in_sprite": [
+          5.0,
+          320.7
+        ],
+        "shadow": "sprites/vu_needle/needle_shadow.png",
+        "shadow_pivot_in_sprite": [
+          21.0,
+          336.7
+        ],
+        "shadow_offset_px": [
+          4,
+          4
+        ],
+        "r_inner": 157.0,
+        "r_outer": 317.7
+      },
+      "clip_rect": [
+        412,
+        364,
+        418,
+        284
+      ],
+      "clip_corner_radius": 1.67,
+      "glass": {
+        "x": 411,
+        "y": 363,
+        "w": 420,
+        "h": 286,
+        "dark": "overlays_glass/glass_vu_needle_1dark.png",
+        "light": "overlays_glass/glass_vu_needle_2light.png"
+      },
+      "note": "le trait du mockup va de r=157 a r=317.7 a partir du pivot; l ombre (needle_shadow.png) se dessine decalee de (+4,+4) en espace ecran puis l aiguille"
+    },
+    {
+      "id": "preset_screen",
+      "type": "text_screen",
+      "screen_rect": [
+        1478,
+        152,
+        644,
+        59
+      ],
+      "corner_radius": 29.5,
+      "floor_color": "#000000",
+      "font": "Orbitron Medium",
+      "glass": {
+        "x": 1476,
+        "y": 150,
+        "w": 648,
+        "h": 63,
+        "dark": "overlays_glass/glass_presets_1dark.png",
+        "light": "overlays_glass/glass_presets_2light.png"
+      },
+      "note": "texte a dessiner par le plugin (couleur/taille non definies dans le design); le verre se dessine par-dessus"
+    }
+  ]
+}

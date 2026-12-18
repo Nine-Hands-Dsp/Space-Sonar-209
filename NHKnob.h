@@ -63,7 +63,9 @@ struct KnobStyle
 class Knob : public juce::Component, private juce::Timer
 {
 public:
-    struct Layers { juce::Image shadow, crown, cap, wear, marker, highlight; };
+    // fixedMid : calque fixe dessiné par-dessus la couronne (reflet + centre fixes d'un potard « dôme ») ;
+    // top : calque qui tourne par-dessus fixedMid (index). Facultatifs.
+    struct Layers { juce::Image shadow, crown, cap, wear, marker, highlight, fixedMid, top; };
 
     using Style = KnobStyle;
 
@@ -185,6 +187,8 @@ private:
         const auto c = b.getCentre();
         if (shadowCache.isValid()) drawBlurred (g, shadowCache, c + style.shadowOffset * d, a);
         drawBlurred (g, stack, c, a);
+        if (midCache.isValid()) g.drawImage (midCache, b.withSizeKeepingCentre (d, d));
+        if (topCache.isValid()) drawBlurred (g, topCache, c, a);
         if (highlightCache.isValid()) g.drawImage (highlightCache, b.withSizeKeepingCentre (d, d));
     }
 
@@ -218,6 +222,8 @@ private:
         };
         shadowCache = fit (layers.shadow);
         highlightCache = fit (layers.highlight);
+        midCache = fit (layers.fixedMid);
+        topCache = fit (layers.top);
         stack = juce::Image (juce::Image::ARGB, px, px, true);
         juce::Graphics g (stack);
         for (auto* l : { &layers.crown, &layers.cap, &layers.wear, &layers.marker })
@@ -228,7 +234,7 @@ private:
     Layers layers;
     Style style;
     juce::ParameterAttachment attachment;
-    juce::Image stack, shadowCache, highlightCache, frame, scratch;
+    juce::Image stack, shadowCache, highlightCache, midCache, topCache, frame, scratch;
     float scale = 1.0f, target = 0.0f, shown = 0.0f, lastAngle = 0.0f;
     float blurSpan = 0.0f, blurDir = 1.0f, dragStartY = 0.0f, dragStartV = 0.0f;
     float drawnAngle = 1.0e9f, drawnSpan = -1.0f;

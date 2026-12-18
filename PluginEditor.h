@@ -3,23 +3,27 @@
 #include "PluginProcessor.h"
 #include "NHKnob.h"
 #include "NineHandsWindow.h"
-#include "Layout.h"
 
-namespace vuGeo   // géométrie de l'aiguille du VU (unités de façade)
+// Space Sonar 209 v2 : design 3600 x 1440 (paquet SpaceSonar209_JUCE_Assets), 1 unité = 1 px de la maquette.
+// Façade : y 0 - 1440. Panneau du dessous (STACK) : y 1440 - 2520 (3600 x 1080), même contenu que le panneau étendu
+// de la v1, à l'échelle 2,25 : X = 2,25 x, Y = 1440 + 33 + 2,25 (y - 946) (coordonnées v1).
+namespace v2
 {
-    inline const juce::Rectangle<float> face (250.6f, 397.4f, 190.8f, 92.8f);       // vitre (unités de façade)
-    // pivot = centre des arcs de l'échelle, ajusté sur la photo (cercles des blocs et de l'arc fin, écart < 1 px)
-    inline const juce::Point<float> pivot (346.8f, 573.3f);
-    constexpr float tipR = 154.0f;                                     // pointe juste au-dessus des blocs, sous les chiffres
-    // dB -> angle (degrés) mesurés sur la photo depuis ce pivot : séparations des blocs (-10 à -3),
-    // limite vert / rouge (0), centre du chiffre -1, début et fin de l'échelle (-20, +3)
-    inline float angleFor (float db)
+    constexpr float kW = 3600.0f, kFH = 1440.0f, kLH = 1080.0f;
+    inline float LX (float x) { return x * 2.25f; }
+    inline float LY (float y) { return kFH + 33.0f + (y - 946.0f) * 2.25f; }
+    constexpr float LS = 2.25f;                                    // tailles (texte, traits, rayons) du panneau du dessous
+
+    // VU à aiguille : pivot (621, 780), 0° = vertical, sens horaire ; repos -29,7°.
+    // dB -> angle mesurés sur le fond depuis le pivot : séparations des blocs (-10 à -1), limite vert / rouge (0),
+    // début (-15) et fin (+3) de l'échelle.
+    inline float vuAngle (float db)
     {
-        static const float d[8] = { -20, -10, -7, -5, -3, -1, 0, 3 };
-        static const float a[8] = { -26.4f, -18.85f, -12.25f, -5.6f, 1.05f, 8.9f, 13.5f, 26.7f };
-        if (db <= d[0]) return a[0] - 2.0f * juce::jlimit (0.0f, 1.0f, (d[0] - db) / 20.0f);
+        static const float d[8] = { -15, -10, -7, -5, -3, -1, 0, 3 };
+        static const float a[8] = { -25.75f, -20.95f, -15.1f, -8.1f, -2.25f, 1.4f, 11.3f, 27.5f };
+        if (db <= d[0]) return juce::jmax (-29.7f, a[0] - 3.95f * juce::jlimit (0.0f, 1.0f, (d[0] - db) / 10.0f));
         for (int i = 1; i < 8; ++i) if (db <= d[i]) return a[i - 1] + (a[i] - a[i - 1]) * (db - d[i - 1]) / (d[i] - d[i - 1]);
-        return juce::jmin (29.0f, a[7] + (db - 3.0f) * 1.5f);
+        return juce::jmin (29.7f, a[7] + (db - 3.0f) * 1.5f);
     }
 }
 
@@ -29,53 +33,55 @@ namespace ssui
 {
     using namespace juce;
 
-    // tailles de la fenêtre : repère 1600 x 1400 (100 %)
-    constexpr int kW = 896, kH = 784;            // « 60 % » = taille minimale
-    constexpr int kMaxW = 2400, kMaxH = 2100;    // 150 %
+    // tailles de la fenêtre (largeur) ; hauteur = largeur x 0,4 (façade) ou x 0,7 (avec le panneau STACK)
+    constexpr int kW = 1080;                     // « 60 % » = taille minimale
+    constexpr int kMaxW = 2700;                  // 150 %
     constexpr int numSizes = 3;
-    inline int sizeWidth (int i) { static const int w[numSizes] = { kW, 1200, 1600 }; return w[jlimit (0, numSizes - 1, i)]; }
+    inline int sizeWidth (int i) { static const int w[numSizes] = { kW, 1350, 1800 }; return w[jlimit (0, numSizes - 1, i)]; }
 
-    //------------------------------------------------------------------ inverseur POWER (photos du kit, 3 images)
-    class Toggle : public Component, private Timer
+    //------------------------------------------------------------------ interrupteur rectangulaire (sprites du paquet)
+    class RectSwitch : public Component
     {
     public:
-        Toggle (SpaceSonarEditor& e, RangedAudioParameter& p, Image strip);
-        void paint (Graphics&) override;
-        void mouseDown (const MouseEvent&) override;
-        bool hitTest (int x, int y) override;
-        void rescale (float phys);                 // images réduites à la taille d'affichage (timer de l'éditeur)
-    private:
-        void timerCallback() override;
-        SpaceSonarEditor& ed;
-        RangedAudioParameter& param;
-        Image frames[3], shown[3];
-        ParameterAttachment att;
-        bool on = true; int mid = 0;
-    };
-
-    //------------------------------------------------------------------ glissière à 2 ou 3 positions
-    class Slide : public Component
-    {
-    public:
-        // xs : positions du bouton (unités du repère, centre), values : valeur du paramètre pour chaque position
-        Slide (SpaceSonarEditor& e, RangedAudioParameter& p, Image knob, std::vector<float> xs, std::vector<float> values, float y);
+        // rect : rectangle exact du manifeste (unités) ; images : une par position (gauche -> droite)
+        RectSwitch (SpaceSonarEditor& e, Rectangle<float> rect, std::vector<Image> images,
+                    std::function<int()> getPos, std::function<void (int)> setPos, String paramId);
         void paint (Graphics&) override;
         void mouseDown (const MouseEvent&) override;
         void mouseDrag (const MouseEvent&) override;
-        int position() const;
         void place();
         void rescale (float phys);
-        std::vector<float> xs, values;
-        float y;
+        Rectangle<float> rect;
     private:
         SpaceSonarEditor& ed;
-        RangedAudioParameter& param;
-        Image knob, shown;
-        ParameterAttachment att;
-        Rectangle<float> knobRect (float x) const;
-        float cur = 0.0f;
-        void setPos (int i);
-        int nearest (float unitX) const;
+        std::vector<Image> imgs, shown;
+        std::function<int()> get;
+        std::function<void (int)> set;
+        String pid;
+        int last = -1;
+        int posAt (float x) const;
+    };
+
+    //------------------------------------------------------------------ inverseur à levier ON / OFF (sprites du paquet)
+    class LeverToggle : public Component
+    {
+    public:
+        LeverToggle (SpaceSonarEditor& e, Point<float> centre, Image on, Point<float> onTopLeft, Image off, Point<float> offTopLeft,
+                     std::function<bool()> getState, std::function<void (bool)> setState, String paramId);
+        void paint (Graphics&) override;
+        void mouseDown (const MouseEvent&) override;
+        bool hitTest (int x, int y) override;
+        void place();
+        void rescale (float phys);
+    private:
+        SpaceSonarEditor& ed;
+        Point<float> c;
+        Image imOn, imOff, shOn, shOff;
+        Rectangle<float> rOn, rOff, all;
+        std::function<bool()> get;
+        std::function<void (bool)> set;
+        String pid;
+        Rectangle<float> local (Rectangle<float> unitsRect) const;
     };
 }
 
@@ -95,14 +101,8 @@ public:
 
     SpaceSonarProcessor& proc;
     NineHandsMenu::MenuLnf menuLnf;
-    float k() const { return (float) getWidth() / ssl::kW; }
-    juce::Rectangle<float> U (float x, float y, float w, float h) const { const float s = k(); return { x * s, y * s, w * s, h * s }; }
+    float k() const { return (float) getWidth() / v2::kW; }
     juce::Font font (int weight, float unitsHeight) const;
-    // façade agrandie : coordonnées d'origine de la façade -> repère de la fenêtre
-    static juce::AffineTransform fac() { return juce::AffineTransform::scale (ssl::kFS, ssl::kFS, ssl::kFCX, ssl::kFCY); }
-    static juce::Point<float> F (float x, float y) { return juce::Point<float> (x, y).transformedBy (fac()); }
-    static juce::Point<float> unF (juce::Point<float> p) { return p.transformedBy (fac().inverted()); }
-    void askRepaintFac (juce::Rectangle<float> r) { askRepaint (r.transformedBy (fac())); }     // 0 regular, 1 medium, 2 bold, 3 light (taille en unités du repère)
 
     void showStatus (const juce::String& s);
     void showParamMenu (const juce::String& paramId);
@@ -113,49 +113,59 @@ public:
     void setParamUndoable (const char* id, float realValue);
     void beginUndo();
     void endUndo();
+    void setStacked (bool s);
+    bool isStacked() const { return stacked; }
 
 private:
     friend int main (int, char**);                       // outil de captures (tools/render)
     void timerCallback() override;
     void setWindowWidth (int w);
+    void applyLimits (int keepWidth = 0);
+    int heightFor (int w) const { return juce::roundToInt ((double) w * (stacked ? 0.7 : 0.4)); }
     void useSoftwareRenderer();
     void rebuildCache();
     void prevNextPreset (int dir);
     void askUserPresetName (int slot);
     juce::String statusFor (juce::RangedAudioParameter* p, float v01) const;
-    void paintHeader (juce::Graphics&);
-    void paintFacadeLive (juce::Graphics&);
+    void paintFront (juce::Graphics&);
     void paintDiagram (juce::Graphics&);
     void paintLower (juce::Graphics&);
+    void drawLowerTexts (juce::Graphics&);
 
     // images
-    juce::Image background, ledOff, ledOn, ledOffS, ledOnS, cache;
+    juce::Image frontBg, lowerBg, cache;
+    juce::Image ledOn, ledOff, vuGrad, peakOn, needle, needleShadow;
+    struct Glass { juce::Image dark, light; juce::Point<float> at; };
+    std::vector<Glass> glass;
     float cacheScale = 0.0f;
     juce::Typeface::Ptr reg, med, bold, light;
-    std::unique_ptr<juce::Drawable> logo;
 
     // commandes
     std::vector<std::unique_ptr<nh::Knob>> knobs;
-    struct KnobPos { const char* id; float x, y, r; bool black; };
+    struct KnobPos { const char* id; float x, y, r; bool lower; };
     std::vector<KnobPos> knobPos;
-    std::unique_ptr<ssui::Toggle> power;
-    std::unique_ptr<ssui::Slide> slideEcho, slideInput, slideOut;
+    std::vector<std::unique_ptr<ssui::RectSwitch>> switches;
+    std::unique_ptr<ssui::LeverToggle> stackToggle, powerToggle;
 
     NineHandsWindow::HostLock hostLock;
     void* lastPeer = nullptr;
     double lastRendererCheck = 0, repaintAskedMs = 0, lastPaintMs = 0;
     int resizeSettle = 2, scaleTick = 0;
     std::unique_ptr<juce::AlertWindow> nameDialog;
+    bool stacked = false;
 
     // état affiché
     juce::String status;
-    juce::String lastStatusDrawn;      // texte affiché au dernier dessin (redessin quand il change)
     double statusTime = -10.0;
     float statusAlpha = 0.0f;
+    float nameAlpha = 1.0f;
+    int lastPresetSerial = 0;          // nom du preset : revient seulement quand la ligne d'etat a disparu (jamais les deux en meme temps)
     float glow = 1.0f;
     double glowCheck = 0;
-    float vuAngle = -46.0f, peakLevel = 0.0f, powerLevel = 1.0f;
+    float vuAngle = -29.7f, peakLevel = 0.0f, powerLevel = 1.0f;
     float meterIn[2] { -90, -90 }, meterOut[2] { -90, -90 };
+    double clipIn[2] { 0, 0 }, clipOut[2] { 0, 0 };
+    int meterIdle = 0;
     int hoverZone = 0;
     std::vector<float> lastVals;
     std::vector<float> undoBefore;
