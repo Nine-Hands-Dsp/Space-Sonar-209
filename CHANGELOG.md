@@ -1,5 +1,8 @@
 # Space Sonar 209 : journal des modifications
 
+## 2.0.9 (20 déc. 2026)
+- Nom de fabricant « Nine Hands DSP » au lieu de « NINE HANDS | DSP » : REAPER range désormais le plugin dans le dossier « Nine Hands DSP » (il coupait l'ancien nom au « | » et affichait « NINE HANDS »). Les projets existants retrouvent le plugin normalement.
+
 ## 2.0.8 (6 déc. 2026)
 - Vu-mètres (aiguille et numériques) et écran PRESETS : plus de changement de luminosité en touchant un réglage. Les verres étaient dessinés avec l'opacité du texte de l'écran PRESETS (JUCE dessine les images avec l'opacité de la dernière couleur choisie) : pendant le fondu du texte, les vitres s'éclaircissaient ou s'assombrissaient. Opacité remise à 100 % avant les verres ; vérifié au rendu (luminosité identique quel que soit l'état du texte).
 - Flèches de presets (et menu, A / B, MIDI) : le nom du nouveau preset s'affiche tout de suite, sans ligne d'état d'un réglage ni étoile « modifié ».
