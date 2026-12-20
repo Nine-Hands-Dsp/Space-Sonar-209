@@ -6,7 +6,7 @@ if(APPLE)
   set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "" FORCE)
 endif()
 
-project(SpaceSonar209 VERSION 2.0.8)
+project(SpaceSonar209 VERSION 2.0.9)
 
 include(FetchContent)
 FetchContent_Declare(JUCE
@@ -30,7 +30,7 @@ juce_add_binary_data(SpaceSonarAssets SOURCES
 
 juce_add_plugin(SpaceSonar209
   VERSION ${PROJECT_VERSION}
-  COMPANY_NAME "NINE HANDS | DSP"
+  COMPANY_NAME "Nine Hands DSP"
   PLUGIN_MANUFACTURER_CODE Wiga
   PLUGIN_CODE WgS9
   FORMATS VST3
