@@ -244,7 +244,9 @@ SpaceSonarEditor::SpaceSonarEditor (SpaceSonarProcessor& p)
     stacked = proc.uiStack.load();
     for (size_t i = 0; i < knobs.size(); ++i) knobs[i]->setVisible (! knobPos[i].lower || stacked);
     applyLimits (kW);
-    setWindowWidth (sizeWidth (NineHandsWindow::openIndex (JucePlugin_Name, proc.uiSizeIdx.load(), numSizes)));
+    // taille de la fenêtre : celle choisie pour elle (enregistrée avec le projet), sinon la taille par défaut
+    sizeKeeper.open (*this, WigaWindowSize::file (JucePlugin_Name), proc.ownSize, { { 60, sizeWidth (0) }, { 75, sizeWidth (1) }, { 100, sizeWidth (2) } }, kMaxW,
+                     [this] (int w) { setWindowWidth (w); }, NineHandsWindow::SizeKeeper::byWidth);
 
     for (auto* prm : proc.getParameters()) lastVals.push_back (prm->getValue());
     lastPresetSerial = proc.presetSerial.load();
@@ -870,9 +872,7 @@ PopupMenu SpaceSonarEditor::buildContextMenu (const String& paramId)
     menu.addSubMenu ("MIDI", midi);
     menu.addSeparator();
 
-    const char* names[numSizes] = { "60 %", "75 %", "100 %" };
-    const int heights[numSizes] = { heightFor (sizeWidth (0)), heightFor (sizeWidth (1)), heightFor (sizeWidth (2)) };
-    menu.addSubMenu ("Plugin Size", NineHandsWindow::sizeMenu (JucePlugin_Name, numSizes, names, heights, getHeight()));
+    menu.addSubMenu ("Plugin Size", sizeKeeper.menu());
     menu.addSubMenu ("Glow Intensity", NineHandsWindow::glowMenu (roundToInt (glow * 100.0f)));
     return menu;
 }
@@ -897,9 +897,7 @@ void SpaceSonarEditor::showContextMenu()
             if (safe->userPresets.handle (r)) { safe->repaint(); return; }
             auto& ed = *safe;
             auto& pr = ed.proc;
-            int inst = pr.uiSizeIdx.load();
-            const int sz = NineHandsWindow::handleSize (r, JucePlugin_Name, numSizes, inst);
-            if (sz >= 0) { pr.uiSizeIdx = inst; ed.setWindowWidth (sizeWidth (sz)); return; }
+            if (ed.sizeKeeper.handle (r)) return;
             if (const int pc = NineHandsWindow::handleGlow (r, JucePlugin_Name)) { ed.glow = (float) pc / 100.0f; ed.say ("Glow  " + String (pc) + " %"); return; }
             const auto before = pr.snapshot();
             if (r >= 100 && r < 200) { pr.loadFactoryPreset (r - 100); pr.updateHostDisplay (AudioProcessor::ChangeDetails().withProgramChanged (true)); }
@@ -967,7 +965,7 @@ void SpaceSonarEditor::timerCallback()
 {
     const double t = nowMs();
     if ((void*) getPeer() != lastPeer || t - lastRendererCheck > 1000.0) { useSoftwareRenderer(); hostLock.track (*this); }
-    sizeKeeper.tick (*this, getWidth(), [this] { return sizeWidth (NineHandsWindow::openIndex (JucePlugin_Name, proc.uiSizeIdx.load(), numSizes)); }, [this] (int w) { setWindowWidth (w); });
+    sizeKeeper.tick();
     // chien de garde : une demande de redessin non servie depuis 1,5 s -> moteur logiciel réappliqué, tout redessiné
     if (repaintAskedMs > 0.0 && t - repaintAskedMs > 1500.0 && isShowing()) { lastPeer = nullptr; useSoftwareRenderer(); repaint(); repaintAskedMs = 0.0; }
 
