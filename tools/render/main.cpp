@@ -168,6 +168,41 @@ int main (int argc, char** argv)
         return 0;
     }
 
+    //---------------------------------------------------------- mesures : temps des 3 tetes, niveau d'auto-oscillation
+    if (argc > 1 && String (argv[1]) == "heads")
+    {
+        for (float rr : { 0.0f, 10.0f })
+            for (int m : { 0, 1, 2 })
+            {
+                SpaceSonarProcessor p; p.setPlayConfigDetails (2, 2, fs, B); p.prepareToPlay (fs, B);
+                setP (p, "mode", (float) m); setP (p, "repeatRate", rr); setP (p, "intensity", 0.0f); setP (p, "wf", 0.0f); setP (p, "condition", 0.0f);
+                setP (p, "reverbVol", 0.0f);
+                AudioBuffer<float> buf (2, B); int pos = 0; double best = 0; int bestAt = -1;
+                for (int k = 0; k < (int) (1.0 * fs / B); ++k)
+                {
+                    buf.clear(); if (k == 2) { buf.setSample (0, 0, 0.5f); buf.setSample (1, 0, 0.5f); }
+                    p.processBlock (buf, midi);
+                    for (int i = 0; i < B; ++i) { const int at = pos + i - 2 * B; if (at > 200) { const double v = std::abs (buf.getSample (0, i)); if (v > best) { best = v; bestAt = at; } } }
+                    pos += B;
+                }
+                std::cout << "  repeatRate " << rr << "  tete " << (m + 1) << " -> " << String (bestAt / fs * 1000.0, 1) << " ms\n";
+            }
+        for (int m : { 0, 2, 3, 10 })
+        {
+            SpaceSonarProcessor p; p.setPlayConfigDetails (2, 2, fs, B); p.prepareToPlay (fs, B);
+            setP (p, "mode", (float) m); setP (p, "intensity", 10.0f); setP (p, "echoVol", 6.0f);
+            TestGuitar gt (fs); AudioBuffer<float> buf (2, B); double pk = 0, rms = 0; int nrm = 0;
+            for (int k = 0; k < (int) (15.0 * fs / B); ++k)
+            {
+                for (int i = 0; i < B; ++i) { const float v = k < (int) (0.4 * fs / B) ? gt.next1() * 0.5f : 0.0f; buf.setSample (0, i, v); buf.setSample (1, i, v); }
+                p.processBlock (buf, midi);
+                if (k > (int) (12.0 * fs / B)) for (int i = 0; i < B; ++i) { const double v = buf.getSample (0, i); pk = jmax (pk, std::abs (v)); rms += v * v; ++nrm; }
+            }
+            std::cout << "  auto-oscillation mode " << (m + 1) << " : crete " << String (Decibels::gainToDecibels ((float) pk), 1) << " dBFS, RMS " << String (Decibels::gainToDecibels ((float) std::sqrt (rms / jmax (1, nrm))), 1) << " dBFS\n";
+        }
+        return 0;
+    }
+
     //---------------------------------------------------------- potard tourne : ecran PRESETS image par image
     if (argc > 1 && String (argv[1]) == "knobtest")
     {

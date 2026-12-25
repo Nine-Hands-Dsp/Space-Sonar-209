@@ -65,6 +65,14 @@ void RectSwitch::mouseDown (const MouseEvent& e)
     if (p != cur) { set (p); repaint(); }
 }
 
+void RectSwitch::mouseWheelMove (const MouseEvent&, const MouseWheelDetails& w)
+{
+    const float d = std::abs (w.deltaY) > std::abs (w.deltaX) ? w.deltaY : -w.deltaX;
+    if (std::abs (d) < 0.01f) return;
+    const int p = jlimit (0, (int) imgs.size() - 1, get() + (d > 0 ? 1 : -1));
+    if (p != get()) { set (p); repaint(); }
+}
+
 void RectSwitch::mouseDrag (const MouseEvent& e)
 {
     if (e.mods.isPopupMenu() || imgs.size() < 3) return;
@@ -589,7 +597,7 @@ void SpaceSonarEditor::paintDiagram (Graphics& g)
     {
         t << dot;
         bool first = true;
-        for (int h = 0; h < 3; ++h) if (M.h[h]) { t << (first ? "" : "  ") << "H" << (h + 1) << " " << (int) std::lround (d1 * (h + 1)) << " ms"; first = false; }
+        for (int h = 0; h < 3; ++h) if (M.h[h]) { t << (first ? "" : "  ") << "H" << (h + 1) << " " << (int) std::lround (d1 * ss::headRatio (h)) << " ms"; first = false; }
         if (pr.sync) t << dot << "SYNC " << ss::noteName (ss::noteIndexFromKnob (pr.repeatRate));
     }
     g.setFont (font (1, 10 * LS).withExtraKerningFactor (0.06f)); g.setColour (col::green.withAlpha (on ? 0.95f : 0.4f));
@@ -613,6 +621,7 @@ void SpaceSonarEditor::paintLower (Graphics& g)
     const int st = (int) proc.prm.stereo->load();
     pill (RC (80, 26, { 905, 1146 }), "SINGLE", st == 0);
     pill (RC (80, 26, { 905, 1178 }), "DUAL", st == 1);
+    pill (RC (96, 26, { 905, 1222 }), "WET SOLO", proc.prm.wetSolo->load() > 0.5f);     // départ d'effet : son sec retiré
     const int rr = (int) proc.prm.rateRange->load();
     pill (RC (80, 26, { 1120, 1046 }), "NORMAL", rr == 0);
     pill (RC (66, 26, { 1080, 1078 }), "SLOW", rr == 1);
@@ -713,7 +722,7 @@ void SpaceSonarEditor::mouseDown (const MouseEvent& e)
     if (stacked && p.y > v2::kFH)
     {
         struct Zone { Rectangle<float> r; const char* id; float v; };
-        const Zone zones[] = { { RC (110, 26, { 905, 1046 }), "sync", -1 }, { RC (80, 26, { 905, 1146 }), "stereo", 0 }, { RC (80, 26, { 905, 1178 }), "stereo", 1 },
+        const Zone zones[] = { { RC (110, 26, { 905, 1046 }), "sync", -1 }, { RC (80, 26, { 905, 1146 }), "stereo", 0 }, { RC (80, 26, { 905, 1178 }), "stereo", 1 }, { RC (96, 26, { 905, 1222 }), "wetSolo", -2 },
                                { RC (80, 26, { 1120, 1046 }), "rateRange", 0 }, { RC (66, 26, { 1080, 1078 }), "rateRange", 1 }, { RC (66, 26, { 1160, 1078 }), "rateRange", 2 },
                                { RC (38, 26, { 1300, 1046 }), "lfoWave", 0 }, { RC (38, 26, { 1344, 1046 }), "lfoWave", 1 }, { RC (38, 26, { 1388, 1046 }), "lfoWave", 2 },
                                { RC (38, 26, { 1432, 1046 }), "lfoWave", 3 }, { RC (38, 26, { 1476, 1046 }), "lfoWave", 4 }, { RC (38, 26, { 1520, 1046 }), "lfoWave", 5 } };
@@ -722,7 +731,8 @@ void SpaceSonarEditor::mouseDown (const MouseEvent& e)
             {
                 if (rc) { showParamMenu (z.id); return; }
                 beginUndo();
-                proc.setParam (z.id, z.v >= 0 ? z.v : (proc.prm.sync->load() > 0.5f ? 0.0f : 1.0f));
+                if (z.v == -2) proc.setParam (z.id, proc.prm.wetSolo->load() > 0.5f ? 0.0f : 1.0f);
+                else proc.setParam (z.id, z.v >= 0 ? z.v : (proc.prm.sync->load() > 0.5f ? 0.0f : 1.0f));
                 return;
             }
         if (rc) showContextMenu();
@@ -856,7 +866,7 @@ PopupMenu SpaceSonarEditor::buildContextMenu (const String& paramId)
     menu.addSeparator();
     menu.addItem (601, "Undo", ! proc.undoStack.empty());
     menu.addItem (602, "Redo", ! proc.redoStack.empty());
-    menu.addItem (603, "Show tape panel (STACK)", true, stacked);
+    menu.addItem (603, "Show Tape Panel (STACK)", true, stacked);
     menu.addSeparator();
 
     PopupMenu settings;
@@ -864,13 +874,14 @@ PopupMenu SpaceSonarEditor::buildContextMenu (const String& paramId)
     static const char* inN[3] = { "Mic", "P.A.", "Instrument" };
     for (int i = 0; i < 3; ++i) settings.addItem (510 + i, String ("Input: ") + inN[i], true, (int) proc.prm.inputSel->load() == i);
     settings.addSectionHeader ("Tape");
-    settings.addItem (501, "Tempo sync (Repeat Rate in note values)", true, proc.prm.sync->load() > 0.5f);
+    settings.addItem (501, "Tempo Sync (Repeat Rate In Note Values)", true, proc.prm.sync->load() > 0.5f);
     static const char* rrN[3] = { "Normal", "Slow (x 2)", "Fast (x 0.5)" };
-    for (int i = 0; i < 3; ++i) settings.addItem (520 + i, String ("Rate range: ") + rrN[i], true, (int) proc.prm.rateRange->load() == i);
+    for (int i = 0; i < 3; ++i) settings.addItem (520 + i, String ("Rate Range: ") + rrN[i], true, (int) proc.prm.rateRange->load() == i);
     settings.addSectionHeader ("Output");
-    settings.addItem (530, "Stereo mode: Single (mono, original)", true, (int) proc.prm.stereo->load() == 0);
-    settings.addItem (531, "Stereo mode: Dual (left / right)", true, (int) proc.prm.stereo->load() == 1);
-    settings.addItem (502, "Echo cancel", true, proc.prm.echoCancel->load() > 0.5f);
+    settings.addItem (530, "Stereo Mode: Single (Mono, Original)", true, (int) proc.prm.stereo->load() == 0);
+    settings.addItem (531, "Stereo Mode: Dual (Left / Right)", true, (int) proc.prm.stereo->load() == 1);
+    settings.addItem (502, "Echo Cancel", true, proc.prm.echoCancel->load() > 0.5f);
+    settings.addItem (503, "Wet Solo (Effect Only, For Sends)", true, proc.prm.wetSolo->load() > 0.5f);
     menu.addSubMenu ("Settings", settings);
     menu.addSeparator();
 
@@ -926,6 +937,7 @@ void SpaceSonarEditor::showContextMenu()
             else if (r > 300 && r < 400) { ed.askUserPresetName (r - 300); return; }
             else if (r == 501) pr.setParam ("sync", pr.prm.sync->load() > 0.5f ? 0.0f : 1.0f);
             else if (r == 502) pr.setParam ("echoCancel", pr.prm.echoCancel->load() > 0.5f ? 0.0f : 1.0f);
+            else if (r == 503) pr.setParam ("wetSolo", pr.prm.wetSolo->load() > 0.5f ? 0.0f : 1.0f);
             else if (r >= 510 && r < 513) pr.setParam ("inputSel", (float) (r - 510));
             else if (r >= 520 && r < 523) pr.setParam ("rateRange", (float) (r - 520));
             else if (r == 530 || r == 531) pr.setParam ("stereo", (float) (r - 530));
@@ -974,8 +986,9 @@ String SpaceSonarEditor::statusFor (RangedAudioParameter* rp, float v01) const
         const int lead = ss::leadingHead (pr.mode);
         String t = id == "rateRange" ? "RATE RANGE  " + rp->getCurrentValueAsText().toUpperCase() : id == "speed" ? "SPEED  " + rp->getCurrentValueAsText()
                  : id == "sync" ? String ("TEMPO SYNC  ") + (pr.sync ? "ON" : "OFF") : "REPEAT RATE  " + String (v, 1);
-        if (pr.sync) return t + dot + ss::noteName (ss::noteIndexFromKnob (pr.repeatRate)) + "  " + String ((int) std::lround (d1 * lead)) + " ms";
-        return t + dot + "HEAD " + String (lead) + "  " + String ((int) std::lround (d1 * lead)) + " ms";
+        const double dl = d1 * ss::headRatio (lead - 1);
+        if (pr.sync) return t + dot + ss::noteName (ss::noteIndexFromKnob (pr.repeatRate)) + "  " + String ((int) std::lround (dl)) + " ms";
+        return t + dot + "HEAD " + String (lead) + "  " + String ((int) std::lround (dl)) + " ms";
     }
     return txt + rp->getCurrentValueAsText().toUpperCase();
 }
@@ -1083,7 +1096,7 @@ void SpaceSonarEditor::timerCallback()
     if (! hold)
     {
         const float pk = jmax (0.0f, pkHit);
-        const float tgt = pk > 0.89f ? 1.0f : 0.0f;
+        const float tgt = jlimit (0.0f, 1.0f, (pk - 0.79f) / 0.13f);                     // -2 dBFS : allumée, -1 dBFS et plus : à fond
         const float np = tgt >= peakLevel ? tgt : jmax (0.0f, peakLevel - 0.12f);   // immobile une fois arrive
         if (std::abs (np - peakLevel) > 0.001f) { peakLevel = np; askRepaint (Rectangle<float> (140, 140).withCentre (geo::ledPeak)); }
     }

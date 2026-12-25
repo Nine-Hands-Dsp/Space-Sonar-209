@@ -7,7 +7,8 @@
 //==============================================================================
 //  Space Sonar 209 (NINE HANDS | DSP) : moteur d'écho à bande + réverbe à ressorts
 //  - préamplis d'entrée MIC / P.A. / INST (le son sec passe aussi par le préampli, comme sur l'appareil)
-//  - bande sans fin : 1 tête d'enregistrement, 3 têtes de lecture espacées régulièrement (1 x, 2 x, 3 x)
+//  - bande sans fin : 1 tête d'enregistrement, 3 têtes de lecture (1 x, 1,90 x, 2,75 x le temps de la tête 1 :
+//    69 - 177 ms, 131 - 337 ms, 189 - 489 ms en NORMAL)
 //  - vitesse de bande = REPEAT RATE (69 à 177 ms sur la tête 1 en NORMAL), inertie du moteur (MOTOR TORQUE) :
 //    tourner REPEAT RATE fait glisser la hauteur des répétitions
 //  - boucle : saturation de la bande, perte d'aigus liée à la vitesse et à l'usure (CONDITION), bosse de tête,
@@ -145,6 +146,9 @@ namespace ss
         return m[std::clamp (i, 0, 11)];
     }
 
+    // espacement des têtes : temps de chaque tête / temps de la tête 1
+    inline double headRatio (int h) { static const double r[3] = { 1.0, 1.90, 2.75 }; return r[std::clamp (h, 0, 2)]; }
+
     // valeurs de notes de la synchro (en noires)
     inline int numNotes() { return 14; }
     inline const char* noteName (int i)
@@ -175,6 +179,7 @@ namespace ss
         int lfoWave = 0; double lfoRate = 4, lfoShape = 3, lfoDepth = 0;
         double condition = 3, wf = 3, motor = 5;
         double lowCut = 20, highCut = 20000, masterDb = 0;
+        bool wetSolo = false;                // son sec retiré (départ d'effet)
     };
 
     // temps de la tête 1 (secondes) d'après les réglages
@@ -190,7 +195,7 @@ namespace ss
         {
             const double bpm = std::clamp (p.bpm, 20.0, 400.0);
             const double sec = 60.0 / bpm * noteBeats (noteIndexFromKnob (p.repeatRate));
-            return std::clamp (sec / (double) leadingHead (p.mode), 0.012, 0.95);
+            return std::clamp (sec / headRatio (leadingHead (p.mode) - 1), 0.012, 0.95);
         }
         double d = 0.177 * std::pow (69.0 / 177.0, std::clamp (p.repeatRate, 0.0, 10.0) / 10.0);   // 177 -> 69 ms
         d *= p.rateRange == 1 ? 2.0 : p.rateRange == 2 ? 0.5 : 1.0;
@@ -311,6 +316,7 @@ namespace ss
         // vitesse de bande (tête 1) actuellement lue, en secondes, pour l'affichage
         double currentHead1() const { return d1Cur; }
         double vuLevel = 0.0, peakHit = 0.0, lfoView = 0.0;
+        bool idle = false;                                       // POWER coupé : rien n'est calculé
 
         void process (const float* inL, const float* inR, float* outL, float* outR, int n, const Params& p)
         {
@@ -330,7 +336,7 @@ namespace ss
         double phWow = 0, phFl = 0, phLfo = 0, lfoPrevPh = 0, lfoHeld = 0, lfoSm = 0;
         Noise lfoNoise;
         double echoGate = 1, revGate = 1;
-        double gInSm = 1, gEchoSm = 0.5, gRevSm = 0.3, fbSm = 0.4, outSm = 1;
+        double gInSm = 1, gEchoSm = 0.5, gRevSm = 0.3, fbSm = 0.4, outSm = 1, drySm = 1;
         int lastInput = -1;
         double lcSm = 20, hcSm = 20000;
 
@@ -401,7 +407,7 @@ namespace ss
             const double wf = std::clamp (p.wf, 0.0, 10.0) / 10.0;
             const double d1T = head1Seconds (p);
             const double spT = 1.0 / d1T;
-            if (first) { spd1 = spd2 = spT; d1Cur = d1T; lcSm = p.lowCut; hcSm = p.highCut; first = false; }
+            if (first) { spd1 = spd2 = spT; d1Cur = d1T; lcSm = p.lowCut; hcSm = p.highCut; drySm = p.wetSolo ? 0.0 : 1.0; first = false; }
 
             const double kS = 1.0 - std::exp (-(double) n / (0.025 * fs));
             lcSm = std::exp (std::log (lcSm) + (std::log (std::max (10.0, p.lowCut)) - std::log (lcSm)) * kS);
@@ -427,10 +433,11 @@ namespace ss
             const double outT = dbToGain (p.masterDb + (p.outLevel == 0 ? 6.0 : p.outLevel == 2 ? -6.0 : 0.0));
             const double echoT = (M.echo && ! p.echoCancel) ? 1.0 : 0.0;
             const double sendT = p.echoOn ? 1.0 : 0.0;
+            const double dryT = p.wetSolo ? 0.0 : 1.0;
             const double smA = 1.0 - std::exp (-1.0 / (0.02 * fs));
 
             int nh = 0; double hr[3];
-            for (int h = 0; h < 3; ++h) if (M.h[h]) hr[nh++] = (double) (h + 1);
+            for (int h = 0; h < 3; ++h) if (M.h[h]) hr[nh++] = headRatio (h);
             const double outNorm = nh > 0 ? 1.0 / std::sqrt ((double) nh) : 0.0;
             const double fbNorm = nh == 1 ? 1.0 : nh == 2 ? 0.55 : 0.39;      // auto-oscillation vers 8,5 (1 tete), 7,8 (2), 7,5 (3)
             const bool dual = p.dual;
@@ -445,6 +452,7 @@ namespace ss
                 gInSm += (gInT - gInSm) * smA; gEchoSm += (gEchoT - gEchoSm) * smA; gRevSm += (gRevT - gRevSm) * smA;
                 fbSm += (fbT - fbSm) * smA; outSm += (outT - outSm) * smA;
                 echoGate += (echoT - echoGate) * smA; sendSm += (sendT - sendSm) * smA;
+                drySm += (dryT - drySm) * smA;
 
                 // moteur
                 spd1 += (spT - spd1) * aM; spd2 += (spd1 - spd2) * aM;
@@ -464,7 +472,6 @@ namespace ss
                     const double x = dual ? (c == 0 ? xl : xr) : 0.5 * (xl + xr);
                     // entrée + préampli
                     const double xin = C.preHp.process (x * gInSm);
-                    vuAcc += (std::abs (xin) - vuAcc) * vuA;
                     pk = std::max (pk, std::abs (xin));
                     const double dry = C.prePres.process (C.pre.process (xin));
 
@@ -491,6 +498,8 @@ namespace ss
                     e = C.pbLp2.process (C.pbLp1.process (e));
                     e = C.treble.process (C.bass.process (e));
                     // écriture : entrée + réinjection, saturation de la bande, souffle
+                    // vu-mètre : niveau moyen écrit sur la bande (entrée + réinjection), sans tenir compte d'ECHO / NORMAL
+                    vuAcc += (std::abs (dry + e * fbNorm * fbSm) - vuAcc) * vuA;
                     double wr = dry * sendSm + e * fbNorm * fbSm;
                     wr = C.rec.process (wr) + C.noise.white() * hiss;
                     if (! std::isfinite (wr)) wr = 0.0;
@@ -501,7 +510,7 @@ namespace ss
                     // anti-continu, LOW CUT / HIGH CUT sur l'écho et la réverbe
                     const double dc = wet - C.dcX + dcR * C.dcY; C.dcX = wet; C.dcY = dc;
                     wet = C.wetHc.process (C.wetLc.process (dc));
-                    y[c] = outClip ((dry + wet) * outSm);
+                    y[c] = outClip ((dry * drySm + wet) * outSm);
                 }
                 if (! dual) y[1] = y[0];
                 outL[i] = (float) y[0];

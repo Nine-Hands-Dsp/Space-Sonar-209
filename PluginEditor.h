@@ -49,6 +49,7 @@ namespace ssui
         void paint (Graphics&) override;
         void mouseDown (const MouseEvent&) override;
         void mouseDrag (const MouseEvent&) override;
+        void mouseWheelMove (const MouseEvent&, const MouseWheelDetails&) override;
         void place();
         void rescale (float phys);
         Rectangle<float> rect;

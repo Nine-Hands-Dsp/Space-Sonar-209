@@ -1,5 +1,16 @@
 # Space Sonar 209 : journal des modifications
 
+## 2.1.0 (25 déc. 2026)
+- Temps des têtes de lecture : tête 2 = 1,90 x et tête 3 = 2,75 x la tête 1 (au lieu de 2 x et 3 x). En NORMAL : tête 1 de 69 à 177 ms, tête 2 de 131 à 337 ms, tête 3 de 189 à 489 ms. La synchro au tempo, la ligne d'état et le schéma affichent ces temps.
+- VU-mètre à aiguille : il montre le niveau écrit sur la bande (entrée + répétitions), même sur NORMAL.
+- LED PEAK LEVEL : s'allume vers -2 dBFS après le réglage d'entrée et s'éclaire avec le niveau (à fond dès -1 dBFS).
+- Nouveau réglage Wet Solo (panneau STACK et menu Settings) : retire le son sec, pour utiliser le plugin en départ d'effet. Il n'est pas changé par les presets.
+- POWER coupé : le moteur ne calcule plus rien (charge processeur nulle) ; la bande est effacée au rallumage, comme avant.
+- Potards : plus de flou de mouvement.
+- Interrupteurs : la molette de la souris change de position.
+- Trois presets d'usine en plus : Dotted Eighth Lead (Sync), Vocal Slap, Dub Chord Stab (ajoutés en fin de liste : les numéros de Program Change existants ne changent pas).
+- Menu : noms des réglages avec une majuscule à chaque mot.
+
 ## 2.0.9 (20 déc. 2026)
 - Nom de fabricant « Nine Hands DSP » au lieu de « NINE HANDS | DSP » : REAPER range désormais le plugin dans le dossier « Nine Hands DSP » (il coupait l'ancien nom au « | » et affichait « NINE HANDS »). Les projets existants retrouvent le plugin normalement.
 

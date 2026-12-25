@@ -61,6 +61,8 @@ AudioProcessorValueTreeState::ParameterLayout SpaceSonarProcessor::createLayout(
                                                    AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int i) { return v >= 19900.0f ? String ("Off") : hzText (v, i); })));
     l.add (std::make_unique<AudioParameterFloat>  (ParameterID { "master", 1 }, "Master", NormalisableRange<float> (-24.0f, 12.0f, 0.01f), 0.0f,
                                                    AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return (v > 0.05f ? "+" : "") + String (v, 1) + " dB"; })));
+    // en dernier : les identifiants des réglages existants ne bougent pas (automatisations, MIDI Learn)
+    l.add (std::make_unique<AudioParameterBool>   (ParameterID { "wetSolo", 1 }, "Wet Solo", false));
     return l;
 }
 
@@ -74,7 +76,7 @@ SpaceSonarProcessor::SpaceSonarProcessor()
     prm = { g ("power"), g ("inputSel"), g ("micVol"), g ("paVol"), g ("instVol"), g ("echoOn"), g ("echoCancel"), g ("mode"), g ("bass"),
             g ("treble"), g ("reverbVol"), g ("repeatRate"), g ("intensity"), g ("echoVol"), g ("outLevel"), g ("sync"), g ("stereo"),
             g ("rateRange"), g ("speed"), g ("lfoWave"), g ("lfoRate"), g ("lfoShape"), g ("lfoDepth"), g ("condition"), g ("wf"), g ("motor"),
-            g ("lowCut"), g ("highCut"), g ("master") };
+            g ("lowCut"), g ("highCut"), g ("master"), g ("wetSolo") };
     for (auto& v : inPeak) v = 0.0f;
     for (auto& v : outPeak) v = 0.0f;
     for (int i = 0; i < 128; ++i) { ccMap[i] = -1; ccMin[i] = 127; ccMax[i] = 0; }
@@ -119,6 +121,7 @@ ss::Params SpaceSonarProcessor::currentParams() const
     p.lfoWave = (int) prm.lfoWave->load(); p.lfoRate = prm.lfoRate->load(); p.lfoShape = prm.lfoShape->load(); p.lfoDepth = prm.lfoDepth->load();
     p.condition = prm.condition->load(); p.wf = prm.wf->load(); p.motor = prm.motor->load();
     p.lowCut = prm.lowCut->load(); p.highCut = prm.highCut->load(); p.masterDb = prm.master->load();
+    p.wetSolo = prm.wetSolo->load() > 0.5f;
     return p;
 }
 
@@ -179,7 +182,10 @@ void SpaceSonarProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& 
     const float* inR = numIn > 1 ? buffer.getReadPointer (1) : inL;
     float* wL = wet.getWritePointer (0); float* wR = wet.getWritePointer (1);
     const auto p = currentParams();
-    engine.process (inL, inR, wL, wR, n, p);
+    // POWER coupé (fondu terminé) : le moteur ne calcule plus rien ; la bande sera effacée au rallumage
+    const bool idle = ! on && powerSm < 1.0e-4;
+    if (idle) { FloatVectorOperations::copy (wL, inL, n); FloatVectorOperations::copy (wR, inR, n); engine.vuLevel = 0.0; }
+    else engine.process (inL, inR, wL, wR, n, p);
 
     float inPk[2] = { 0, 0 }, outPk[2] = { 0, 0 };
     float* oL = buffer.getWritePointer (0);
@@ -338,6 +344,12 @@ const std::vector<SpaceSonarProcessor::FactoryPreset>& SpaceSonarProcessor::fact
         { "Mic Grit", { { "inputSel", 0 }, { "micVol", 7.0f }, { "mode", 2 }, { "intensity", 4.0f }, { "echoVol", 6.0f } } },
         { "Chopped Vibrato", { { "mode", 0 }, { "repeatRate", 8.0f }, { "intensity", 2.0f }, { "echoVol", 5.0f }, { "lfoWave", 4 }, { "lfoRate", 6.0f },
                                { "lfoShape", 6.0f }, { "lfoDepth", 4.0f } } },
+        // ajoutés en fin de liste : les numéros de Program Change des presets existants ne changent pas
+        { "Dotted Eighth Lead (Sync)", { { "sync", 1 }, { "mode", 4 }, { "repeatRate", 4.62f }, { "intensity", 3.6f }, { "echoVol", 5.5f }, { "reverbVol", 2.0f },
+                                         { "lowCut", 120.0f } } },
+        { "Vocal Slap", { { "mode", 0 }, { "repeatRate", 8.5f }, { "intensity", 0.8f }, { "echoVol", 5.0f }, { "treble", 4.5f }, { "lowCut", 150.0f } } },
+        { "Dub Chord Stab", { { "mode", 9 }, { "repeatRate", 3.5f }, { "intensity", 6.8f }, { "echoVol", 6.5f }, { "bass", 4.0f }, { "treble", 4.5f },
+                              { "reverbVol", 3.5f }, { "lowCut", 180.0f } } },
     };
     return p;
 }
@@ -346,8 +358,8 @@ int SpaceSonarProcessor::getNumPrograms() { return (int) factoryPresets().size()
 const String SpaceSonarProcessor::getProgramName (int i) { return isPositiveAndBelow (i, (int) factoryPresets().size()) ? String (factoryPresets()[(size_t) i].name) : String(); }
 void SpaceSonarProcessor::setCurrentProgram (int i) { if (isPositiveAndBelow (i, getNumPrograms())) loadFactoryPreset (i); }
 
-// les presets ne touchent ni à POWER ni à ECHO CANCEL
-static bool isPresetParam (const String& id) { return id != "power" && id != "echoCancel"; }
+// les presets ne touchent ni à POWER, ni à ECHO CANCEL, ni à WET SOLO (réglage d'insertion / de départ)
+static bool isPresetParam (const String& id) { return id != "power" && id != "echoCancel" && id != "wetSolo"; }
 
 void SpaceSonarProcessor::loadFactoryPreset (int index)
 {

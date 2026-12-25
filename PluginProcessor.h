@@ -46,7 +46,7 @@ public:
     {
         std::atomic<float> *power, *inputSel, *micVol, *paVol, *instVol, *echoOn, *echoCancel, *mode, *bass, *treble, *reverbVol,
                            *repeatRate, *intensity, *echoVol, *outLevel, *sync, *stereo, *rateRange, *speed, *lfoWave, *lfoRate,
-                           *lfoShape, *lfoDepth, *condition, *wf, *motor, *lowCut, *highCut, *master;
+                           *lfoShape, *lfoDepth, *condition, *wf, *motor, *lowCut, *highCut, *master, *wetSolo;
     } prm {};
     float paramValue (const char* id) const { return apvts.getRawParameterValue (id)->load(); }
     void setParam (const char* id, float realValue);         // thread de messages uniquement

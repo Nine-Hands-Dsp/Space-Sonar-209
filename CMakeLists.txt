@@ -6,7 +6,7 @@ if(APPLE)
   set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "" FORCE)
 endif()
 
-project(SpaceSonar209 VERSION 2.0.9)
+project(SpaceSonar209 VERSION 2.1.0)
 
 include(FetchContent)
 FetchContent_Declare(JUCE
