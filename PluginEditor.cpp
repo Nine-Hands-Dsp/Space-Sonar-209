@@ -244,7 +244,7 @@ SpaceSonarEditor::SpaceSonarEditor (SpaceSonarProcessor& p)
     stacked = proc.uiStack.load();
     for (size_t i = 0; i < knobs.size(); ++i) knobs[i]->setVisible (! knobPos[i].lower || stacked);
     applyLimits (kW);
-    // taille de la fenêtre : celle choisie pour elle (enregistrée avec le projet), sinon la taille par défaut
+    // taille de la fenêtre : celle choisie pour elle (le temps de la session), sinon la taille par défaut
     sizeKeeper.open (*this, WigaWindowSize::file (JucePlugin_Name), proc.ownSize, { { 60, sizeWidth (0) }, { 75, sizeWidth (1) }, { 100, sizeWidth (2) } }, kMaxW,
                      [this] (int w) { setWindowWidth (w); }, NineHandsWindow::SizeKeeper::byWidth);
 

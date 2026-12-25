@@ -59,7 +59,7 @@ public:
     std::atomic<float> inPeak[2], outPeak[2], vu { 0.0f }, peak { 0.0f }, head1Ms { 120.0f }, lfoNow { 0.0f };
 
     //------------------------------------------------------------------ réglages de l'interface
-    NineHandsSize::OwnSize ownSize;          // taille choisie pour cette fenêtre, enregistrée avec le projet
+    NineHandsSize::OwnSize ownSize;          // taille choisie pour cette fenêtre, le temps de la session
     std::atomic<bool> uiStack { false };     // panneau du dessous affiché (inverseur STACK)
     std::atomic<int> glowIdx { 2 };          // 25 / 50 / 75 / 100 %
     std::atomic<int> currentPreset { 0 };    // 0.. usine, NineHandsPresets::userIndex = preset du dossier
