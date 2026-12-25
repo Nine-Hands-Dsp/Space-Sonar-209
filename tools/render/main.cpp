@@ -257,11 +257,11 @@ int main (int argc, char** argv)
         }
         for (int i = 0; i < 12; ++i) ed.timerCallback();
         for (int i = 0; i < 4; ++i) for (auto* c : ed.getChildren()) if (auto* kn = dynamic_cast<nh::Knob*> (c)) kn->forceTick();
-        ed.statusTime = -1.0e9; ed.statusAlpha = 0;
+        ed.statusTime = -1.0e9; ed.statusOn = false;
         snap (ed, name, scale);
         if (name == "ss_default.png")
         {
-            ed.showStatus (String::fromUTF8 ("REPEAT RATE  5.0  \xc2\xb7  HEAD 3  372 ms")); ed.statusAlpha = 1.0f; snap (ed, "ss_status.png", scale);
+            ed.showStatus (String::fromUTF8 ("REPEAT RATE  5.0  \xc2\xb7  HEAD 3  372 ms")); snap (ed, "ss_status.png", scale);
             snapMenu (ed, ed.buildContextMenu(), "menu_main.png");
             snapMenu (ed, ed.buildContextMenu ("repeatRate"), "menu_knob.png");
         }

@@ -4,7 +4,7 @@
 #include <atomic>
 #include <vector>
 #include "SpaceDsp.h"
-#include "NineHandsFolder.h"
+#include "NineHandsPresets.h"
 
 //==============================================================================
 // Space Sonar 209 (NINE HANDS | DSP) : écho à bande + réverbe à ressorts
@@ -31,7 +31,7 @@ public:
     double getTailLengthSeconds() const override { return 10.0; }
 
     int getNumPrograms() override;
-    int getCurrentProgram() override { return juce::jmax (0, currentPreset.load()); }
+    int getCurrentProgram() override { const int c = currentPreset.load(); return c >= 0 && c < (int) factoryPresets().size() ? c : 0; }
     void setCurrentProgram (int index) override;
     const juce::String getProgramName (int index) override;
     void changeProgramName (int, const juce::String&) override {}
@@ -57,26 +57,38 @@ public:
     //------------------------------------------------------------------ mesures (thread audio -> interface, sans verrou)
     std::atomic<float> inPeak[2], outPeak[2], vu { 0.0f }, peak { 0.0f }, head1Ms { 120.0f }, lfoNow { 0.0f };
 
-    //------------------------------------------------------------------ réglages de l'interface (enregistrés avec le projet)
-    std::atomic<int> uiSizeIdx { -1 };       // -1 = taille par défaut (60 %)
+    //------------------------------------------------------------------ réglages de l'interface
+    std::atomic<int> uiSizeIdx { -1 };       // taille choisie au menu de cette instance (-1 = taille par défaut)
     std::atomic<bool> uiStack { false };     // panneau du dessous affiché (inverseur STACK)
     std::atomic<int> glowIdx { 2 };          // 25 / 50 / 75 / 100 %
-    std::atomic<int> currentPreset { 0 };
+    std::atomic<int> currentPreset { 0 };    // 0.. usine, NineHandsPresets::userIndex = preset du dossier
     std::atomic<bool> presetDirty { false };
     std::atomic<int> presetSerial { 0 };     // +1 a chaque chargement de preset (l'editeur n'affiche pas ces changements comme des reglages)
-    juce::String presetName { "Default" };
 
     //------------------------------------------------------------------ presets
     struct FactoryPreset { const char* name; std::vector<std::pair<const char*, float>> values; };
     static const std::vector<FactoryPreset>& factoryPresets();
     void loadFactoryPreset (int index);
+    int  shownPreset() const { return presetDirty.load() ? NineHandsPresets::editedIndex : currentPreset.load(); }
+    juce::String presetLine() const;         // nom dans l'écran PRESETS, suivi de « * » s'il a été modifié ; jamais vide
     juce::ValueTree savePresetTree() const;
-    void loadPresetTree (const juce::ValueTree& t, const juce::String& name);
-    // presets utilisateur : 9 emplacements, dossier « Nine Hands DSP/Space Sonar 209/User Presets »
-    static juce::File userPresetFile (int slot);
-    juce::String userPresetName (int slot) const;
-    void saveUserPreset (int slot, const juce::String& name);
-    void loadUserPreset (int slot);
+    void loadPresetTree (const juce::ValueTree& t);
+    void writePreset (juce::XmlElement&) const;
+    void readPreset (const juce::XmlElement&);
+    // presets du dossier choisi (NineHandsPresets.h)
+    NineHandsPresets::Library presets { JucePlugin_Name, [this] (juce::XmlElement& x) { writePreset (x); }, [this] (const juce::XmlElement& x) { readPreset (x); },
+        [this] { currentPreset = NineHandsPresets::userIndex; presetDirty = false; ++presetSerial; },
+        [] (NineHandsPresets::Library& l)
+        {
+            const auto old = l.appData().getChildFile (JucePlugin_Name).getChildFile ("User Presets");      // anciens emplacements 1 à 9
+            for (int n = 1; n <= 9; ++n)
+                if (auto x = juce::XmlDocument::parse (old.getChildFile ("User " + juce::String (n) + ".xml")))
+                {
+                    const auto name = x->getStringAttribute ("presetName", "User " + juce::String (n));
+                    x->removeAttribute ("presetName");
+                    l.importPreset (name, *x);
+                }
+        } };
 
     //------------------------------------------------------------------ A / B, annuler / rétablir (thread de messages)
     int abSlot = 0;

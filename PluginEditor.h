@@ -126,7 +126,9 @@ private:
     void useSoftwareRenderer();
     void rebuildCache();
     void prevNextPreset (int dir);
-    void askUserPresetName (int slot);
+    void loadFactory (int index);
+    void addFactoryItems (juce::PopupMenu&) const;
+    void say (const juce::String&);
     juce::String statusFor (juce::RangedAudioParameter* p, float v01) const;
     void paintFront (juce::Graphics&);
     void paintDiagram (juce::Graphics&);
@@ -149,18 +151,19 @@ private:
     std::unique_ptr<ssui::LeverToggle> stackToggle, powerToggle;
 
     NineHandsWindow::HostLock hostLock;
+    NineHandsWindow::SizeKeeper sizeKeeper;
+    NineHandsPresets::Menus userPresets { proc.presets, *this, [this] (const juce::String& s) { say (s); } };
     void* lastPeer = nullptr;
     double lastRendererCheck = 0, repaintAskedMs = 0, lastPaintMs = 0;
     int resizeSettle = 2, scaleTick = 0;
-    std::unique_ptr<juce::AlertWindow> nameDialog;
     bool stacked = false;
 
     // état affiché
     juce::String status;
-    double statusTime = -10.0;
-    float statusAlpha = 0.0f;
-    float nameAlpha = 1.0f;
-    int lastPresetSerial = 0;          // nom du preset : revient seulement quand la ligne d'etat a disparu (jamais les deux en meme temps)
+    double statusTime = -1.0e9;
+    bool statusOn = false;
+    juce::String presetText;           // nom du preset affiché
+    int lastPresetSerial = 0;
     float glow = 1.0f;
     double glowCheck = 0;
     float vuAngle = -29.7f, peakLevel = 0.0f, powerLevel = 1.0f;

@@ -201,7 +201,6 @@ SpaceSonarEditor::SpaceSonarEditor (SpaceSonarProcessor& p)
             // 12 crans tous les 30° : 1 à 11 de -150° à +150°, REVERB ONLY en bas (180°)
             st.startAngle = degreesToRadians (-150.0f); st.endAngle = degreesToRadians (180.0f);
             st.dragPixels = 330.0f;
-            st.blurMax = 0.0f;                               // sélecteur à crans : pas de flou de mouvement
         }
         if (kp.lower) st.shadowOffset = { 0.025f, 0.025f };
         auto* prm = proc.apvts.getParameter (kp.id);
@@ -228,7 +227,7 @@ SpaceSonarEditor::SpaceSonarEditor (SpaceSonarProcessor& p)
         [this] { return proc.prm.echoCancel->load() > 0.5f ? 1 : 0; }, [this] (int p) { proc.setParam ("echoCancel", (float) p); }, "echoCancel"));
     // A / B
     switches.push_back (std::make_unique<RectSwitch> (*this, Rectangle<float> (2676.36f, 148.92f, 127.31f, 66), std::vector<Image> { IMG (switch2small_L_png), IMG (switch2small_R_png) },
-        [this] { return proc.abSlot; }, [this] (int p) { proc.switchAB (p); showStatus (p == 0 ? "SETTINGS A" : "SETTINGS B"); repaint(); }, String()));
+        [this] { return proc.abSlot; }, [this] (int p) { proc.switchAB (p); say (p == 0 ? "SETTINGS A" : "SETTINGS B"); }, String()));
     for (auto& s : switches) addAndMakeVisible (*s);
 
     const auto tOn = IMG (toggle_on_png), tOff = IMG (toggle_off_png);
@@ -249,6 +248,7 @@ SpaceSonarEditor::SpaceSonarEditor (SpaceSonarProcessor& p)
 
     for (auto* prm : proc.getParameters()) lastVals.push_back (prm->getValue());
     lastPresetSerial = proc.presetSerial.load();
+    presetText = proc.presetLine();
     powerLevel = proc.prm.power->load() > 0.5f ? 1.0f : 0.0f;
     startTimerHz (30);
 }
@@ -452,31 +452,21 @@ void SpaceSonarEditor::paintFront (Graphics& g)
                                            .rotated (a).translated (geo::needlePivot.x, geo::needlePivot.y));
     }
 
-    // écran PRESETS : nom du preset / ligne d'état (au même endroit, fondu croisé)
+    // écran PRESETS : flèches toujours affichées ; entre elles, le nom du preset ou la ligne d'état
     {
         const auto& p = geo::presetScreen;
-        const float a = nameAlpha;
-        if (a > 0.01f)
+        for (int side = 0; side < 2; ++side)
         {
-            g.setFont (font (1, 27));
-            g.setColour (col::text.withAlpha (a));
-            g.drawFittedText (proc.presetName + (proc.presetDirty.load() ? " *" : ""), p.reduced (70, 0).toNearestInt(), Justification::centred, 1, 0.75f);
-            for (int side = 0; side < 2; ++side)
-            {
-                const float cx = side == 0 ? p.getX() + 34 : p.getRight() - 34, cy = p.getCentreY();
-                Path tr;
-                if (side == 0) tr.addTriangle (cx + 6, cy - 9, cx + 6, cy + 9, cx - 9, cy);
-                else           tr.addTriangle (cx - 6, cy - 9, cx - 6, cy + 9, cx + 9, cy);
-                g.setColour ((hoverZone == side + 1 ? Colours::white : col::text.withAlpha (0.55f)).withMultipliedAlpha (a));
-                g.fillPath (tr);
-            }
+            const float cx = side == 0 ? p.getX() + 34 : p.getRight() - 34, cy = p.getCentreY();
+            Path tr;
+            if (side == 0) tr.addTriangle (cx + 6, cy - 9, cx + 6, cy + 9, cx - 9, cy);
+            else           tr.addTriangle (cx - 6, cy - 9, cx - 6, cy + 9, cx + 9, cy);
+            g.setColour (hoverZone == side + 1 ? Colours::white : col::text.withAlpha (0.55f));
+            g.fillPath (tr);
         }
-        if (statusAlpha > 0.01f)
-        {
-            g.setFont (font (1, 27));
-            g.setColour (col::text.withAlpha (statusAlpha));
-            g.drawFittedText (status, p.reduced (34, 0).toNearestInt(), Justification::centred, 1, 0.6f);
-        }
+        g.setFont (font (1, 27));
+        g.setColour (col::text);
+        g.drawFittedText (statusOn ? status : presetText, p.reduced (62, 0).toNearestInt(), Justification::centred, 1, 0.6f);
     }
 
     // verres (assombrissement puis reflet), en dernier par-dessus les écrans.
@@ -743,12 +733,11 @@ void SpaceSonarEditor::mouseDown (const MouseEvent& e)
     const auto& s = geo::presetScreen;
     if (s.contains (p))
     {
-        if (rc) { showPresetMenu(); return; }
-        if (statusAlpha > 0.05f) { statusTime = -10.0; return; }
-        beginUndo();
+        if (rc) { showContextMenu(); return; }
+        statusTime = -1.0e9;                                                // la ligne d'état ne bloque pas les clics
         if (s.withWidth (70).contains (p)) prevNextPreset (-1);
         else if (s.withTrimmedLeft (s.getWidth() - 70).contains (p)) prevNextPreset (1);
-        else { undoOpen = false; showPresetMenu(); }
+        else showPresetMenu();
         return;
     }
     if (rc) showContextMenu();
@@ -757,65 +746,55 @@ void SpaceSonarEditor::mouseDown (const MouseEvent& e)
 //==============================================================================
 //  Presets
 //==============================================================================
-void SpaceSonarEditor::prevNextPreset (int dir)
+void SpaceSonarEditor::prevNextPreset (int dir)          // presets d'usine, puis ceux du dossier
 {
-    const int n = (int) SpaceSonarProcessor::factoryPresets().size();
-    const int cur = proc.currentPreset.load();
-    proc.loadFactoryPreset (((cur < 0 ? 0 : cur) + dir + n) % n);
+    userPresets.step (dir, proc.shownPreset(), (int) SpaceSonarProcessor::factoryPresets().size(), [this] (int i) { loadFactory (i); });
     proc.updateHostDisplay (AudioProcessor::ChangeDetails().withProgramChanged (true));
     repaint();
 }
 
-void SpaceSonarEditor::askUserPresetName (int slot)
+void SpaceSonarEditor::loadFactory (int i)
 {
-    nameDialog = std::make_unique<AlertWindow> ("Save user preset " + String (slot), "Preset name:", MessageBoxIconType::NoIcon, this);
-    nameDialog->addTextEditor ("name", proc.presetName.isNotEmpty() ? proc.presetName : "User " + String (slot));
-    nameDialog->addButton ("Save", 1, KeyPress (KeyPress::returnKey));
-    nameDialog->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
-    nameDialog->enterModalState (true, ModalCallbackFunction::create ([this, slot] (int r)
-    {
-        if (r == 1 && nameDialog != nullptr)
-        {
-            auto n = nameDialog->getTextEditorContents ("name").trim();
-            if (n.isEmpty()) n = "User " + String (slot);
-            proc.saveUserPreset (slot, n);
-            showStatus ("SAVED  " + n);
-            repaint();
-        }
-        nameDialog.reset();
-    }), false);
+    const auto before = proc.snapshot();
+    proc.loadFactoryPreset (i);
+    if (proc.snapshot() != before) proc.pushUndo (before);
+}
+
+// message bref à la place du nom du preset (même si un preset vient d'être chargé ou enregistré)
+void SpaceSonarEditor::say (const String& s)
+{
+    showStatus (s);
+    lastPresetSerial = proc.presetSerial.load();
+    auto& params = proc.getParameters();
+    for (int i = 0; i < params.size() && i < (int) lastVals.size(); ++i) lastVals[(size_t) i] = params[i]->getValue();
+    repaint();
+}
+
+void SpaceSonarEditor::addFactoryItems (PopupMenu& m) const
+{
+    const auto& fp = SpaceSonarProcessor::factoryPresets();
+    for (int i = 0; i < (int) fp.size(); ++i)
+        NineHandsMenu::addItem (m, 100 + i, String (i + 1) + ". " + fp[(size_t) i].name, NineHandsMenu::icoDot, true, proc.shownPreset() == i);
 }
 
 void SpaceSonarEditor::showPresetMenu()
 {
     PopupMenu m;
     m.setLookAndFeel (&menuLnf);
-    NineHandsMenu::addHeader (m, menuLnf.f, NineHandsMenu::icoPreset, col::accent, "Presets", proc.presetName);
-    m.addSectionHeader ("Factory presets");
-    const auto& fp = SpaceSonarProcessor::factoryPresets();
-    for (int i = 0; i < (int) fp.size(); ++i)
-        m.addItem (100 + i, String (i + 1) + ". " + fp[(size_t) i].name, true, proc.currentPreset.load() == i && ! proc.presetDirty.load());
+    NineHandsMenu::addHeader (m, menuLnf.f, NineHandsMenu::icoPreset, col::accent, "Presets", proc.presetLine());
+    addFactoryItems (m);
     m.addSeparator();
-    PopupMenu load, save;
-    for (int s = 1; s <= 9; ++s)
-    {
-        const auto n = proc.userPresetName (s);
-        load.addItem (200 + s, "User " + String (s) + (n.isNotEmpty() ? " : " + n : String ("  (empty)")), n.isNotEmpty());
-        save.addItem (300 + s, "User " + String (s) + (n.isNotEmpty() ? " : " + n + "  (overwrite)" : String()));
-    }
-    m.addSubMenu ("Load user preset", load);
-    m.addSubMenu ("Save user preset", save);
-    const auto area = Rectangle<float> (1478, 152, 644, 59).transformedBy (AffineTransform::scale (k())).getSmallestIntegerContainer();
-    m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (area)),
+    userPresets.add (m, proc.shownPreset());
+    const auto area = geo::presetScreen.transformedBy (AffineTransform::scale (k())).toNearestInt();
+    m.showMenuAsync (NineHandsWindow::centredOn (m, menuLnf, localAreaToGlobal (area)),
         [safe = Component::SafePointer<SpaceSonarEditor> (this)] (int r)
         {
             if (safe == nullptr || r == 0) return;
-            auto& pr = safe->proc;
-            const auto before = pr.snapshot();
-            if (r >= 100 && r < 200) { pr.loadFactoryPreset (r - 100); pr.updateHostDisplay (AudioProcessor::ChangeDetails().withProgramChanged (true)); }
-            else if (r > 200 && r < 300) pr.loadUserPreset (r - 200);
-            else if (r > 300 && r < 400) { safe->askUserPresetName (r - 300); return; }
-            if (pr.snapshot() != before) pr.pushUndo (before);
+            if (! safe->userPresets.handle (r) && r >= 100 && r < 200)
+            {
+                safe->loadFactory (r - 100);
+                safe->proc.updateHostDisplay (AudioProcessor::ChangeDetails().withProgramChanged (true));
+            }
             safe->repaint();
         });
 }
@@ -830,7 +809,7 @@ PopupMenu SpaceSonarEditor::buildContextMenu (const String& paramId)
     using namespace NineHandsMenu;
     PopupMenu menu;
     menu.setLookAndFeel (&menuLnf);
-    auto ccText = [this] (int pi) { const int cc = proc.ccForParam (pi); return cc >= 0 ? "CC " + String (cc) : String ("not assigned"); };
+    auto ccText = [this] (int pi) { const int cc = proc.ccForParam (pi); return cc >= 0 ? "CC " + String (cc) : String ("Not Assigned"); };
     const int lt = proc.learnParam.load();
     auto& params = proc.getParameters();
 
@@ -844,25 +823,15 @@ PopupMenu SpaceSonarEditor::buildContextMenu (const String& paramId)
         addHeader (menu, menuLnf.f, sw ? icoSwitch : icoKnob, col::accent, name, "MIDI: " + ccText (pi));
         menu.addItem (1000 + pi, "MIDI Learn: " + name, true, lt == pi);
         menu.addItem (1100 + pi, "Clear MIDI: " + name, proc.ccForParam (pi) >= 0);
-        menu.addItem (1200, "Cancel MIDI learn", lt >= 0);
+        menu.addItem (1200, "Cancel MIDI Learn", lt >= 0);
         return menu;
     }
 
-    addHeader (menu, menuLnf.f, icoPedal, col::accent, "Space Sonar 209", "Tape echo & spring reverb  v" + String (JucePlugin_VersionString));
+    addHeader (menu, menuLnf.f, icoPedal, col::accent, "Space Sonar 209", "Tape Echo & Spring Reverb  v" + String (JucePlugin_VersionString));
     PopupMenu factory;
-    const auto& fp = SpaceSonarProcessor::factoryPresets();
-    for (int i = 0; i < (int) fp.size(); ++i)
-        addItem (factory, 100 + i, String (i + 1) + ". " + fp[(size_t) i].name, icoDot, true, proc.currentPreset.load() == i && ! proc.presetDirty.load());
-    menu.addSubMenu ("Factory presets", factory);
-    PopupMenu load, save;
-    for (int s = 1; s <= 9; ++s)
-    {
-        const auto n = proc.userPresetName (s);
-        load.addItem (200 + s, "User " + String (s) + (n.isNotEmpty() ? " : " + n : String ("  (empty)")), n.isNotEmpty());
-        save.addItem (300 + s, "User " + String (s) + (n.isNotEmpty() ? " : " + n + "  (overwrite)" : String()));
-    }
-    menu.addSubMenu ("Load user preset", load);
-    menu.addSubMenu ("Save user preset", save);
+    addFactoryItems (factory);
+    menu.addSubMenu ("Factory Presets", factory);
+    userPresets.add (menu, proc.shownPreset());
     menu.addSeparator();
     menu.addItem (601, "Undo", ! proc.undoStack.empty());
     menu.addItem (602, "Redo", ! proc.redoStack.empty());
@@ -894,8 +863,8 @@ PopupMenu SpaceSonarEditor::buildContextMenu (const String& paramId)
         addItem (midi, 1000 + pi, "Learn: " + learnName (rp) + " (" + ccText (pi) + ")", sw ? icoSwitch : icoMidi, true, lt == pi);
     }
     midi.addSeparator();
-    midi.addItem (1200, "Cancel MIDI learn", lt >= 0);
-    midi.addItem (1201, "Clear all MIDI assignments");
+    midi.addItem (1200, "Cancel MIDI Learn", lt >= 0);
+    midi.addItem (1201, "Clear All MIDI Assignments");
     midi.addSeparator();
     NineHandsWindow::addProgramChangeInfo (midi);
     menu.addSubMenu ("MIDI", midi);
@@ -903,8 +872,8 @@ PopupMenu SpaceSonarEditor::buildContextMenu (const String& paramId)
 
     const char* names[numSizes] = { "60 %", "75 %", "100 %" };
     const int heights[numSizes] = { heightFor (sizeWidth (0)), heightFor (sizeWidth (1)), heightFor (sizeWidth (2)) };
-    menu.addSubMenu ("Plugin size", NineHandsWindow::sizeMenu (JucePlugin_Name, numSizes, names, heights, getHeight()));
-    menu.addSubMenu ("Glow intensity", NineHandsWindow::glowMenu (roundToInt (glow * 100.0f)));
+    menu.addSubMenu ("Plugin Size", NineHandsWindow::sizeMenu (JucePlugin_Name, numSizes, names, heights, getHeight()));
+    menu.addSubMenu ("Glow Intensity", NineHandsWindow::glowMenu (roundToInt (glow * 100.0f)));
     return menu;
 }
 
@@ -925,16 +894,15 @@ void SpaceSonarEditor::showContextMenu()
         [safe = Component::SafePointer<SpaceSonarEditor> (this)] (int r)
         {
             if (safe == nullptr || r == 0) return;
+            if (safe->userPresets.handle (r)) { safe->repaint(); return; }
             auto& ed = *safe;
             auto& pr = ed.proc;
             int inst = pr.uiSizeIdx.load();
             const int sz = NineHandsWindow::handleSize (r, JucePlugin_Name, numSizes, inst);
             if (sz >= 0) { pr.uiSizeIdx = inst; ed.setWindowWidth (sizeWidth (sz)); return; }
-            if (const int pc = NineHandsWindow::handleGlow (r, JucePlugin_Name)) { ed.glow = (float) pc / 100.0f; ed.showStatus ("GLOW  " + String (pc) + " %"); ed.repaint(); return; }
+            if (const int pc = NineHandsWindow::handleGlow (r, JucePlugin_Name)) { ed.glow = (float) pc / 100.0f; ed.say ("Glow  " + String (pc) + " %"); return; }
             const auto before = pr.snapshot();
             if (r >= 100 && r < 200) { pr.loadFactoryPreset (r - 100); pr.updateHostDisplay (AudioProcessor::ChangeDetails().withProgramChanged (true)); }
-            else if (r > 200 && r < 300) pr.loadUserPreset (r - 200);
-            else if (r > 300 && r < 400) { ed.askUserPresetName (r - 300); return; }
             else if (r == 501) pr.setParam ("sync", pr.prm.sync->load() > 0.5f ? 0.0f : 1.0f);
             else if (r == 502) pr.setParam ("echoCancel", pr.prm.echoCancel->load() > 0.5f ? 0.0f : 1.0f);
             else if (r == 503) pr.setParam ("wetSolo", pr.prm.wetSolo->load() > 0.5f ? 0.0f : 1.0f);
@@ -943,8 +911,8 @@ void SpaceSonarEditor::showContextMenu()
             else if (r == 530 || r == 531) pr.setParam ("stereo", (float) (r - 530));
             else if (r >= 1000 && r < 1100) pr.learnParam = (pr.learnParam.load() == r - 1000) ? -1 : r - 1000;
             else if (r == 1200) pr.learnParam = -1;
-            else if (r == 601) { if (pr.undo()) ed.showStatus ("UNDO"); ed.repaint(); return; }
-            else if (r == 602) { if (pr.redo()) ed.showStatus ("REDO"); ed.repaint(); return; }
+            else if (r == 601) { if (pr.undo()) ed.say ("UNDO"); return; }
+            else if (r == 602) { if (pr.redo()) ed.say ("REDO"); return; }
             else if (r == 603) { ed.setStacked (! ed.isStacked()); return; }
             else if (r == 1201) { pr.learnParam = -1; for (auto& x : pr.ccMap) x = -1; ed.showStatus ("ALL MIDI CLEARED"); }
             if (pr.snapshot() != before) pr.pushUndo (before);
@@ -954,10 +922,9 @@ void SpaceSonarEditor::showContextMenu()
 
 void SpaceSonarEditor::showStatus (const String& s)
 {
-    // la ligne d'etat remplace le nom tout de suite, sans fondu croise, et chaque nouvelle valeur est redessinee
-    const bool changed = s != status || statusAlpha < 1.0f || nameAlpha > 0.0f;
-    status = s; statusTime = nowMs();
-    statusAlpha = 1.0f; nameAlpha = 0.0f;
+    // la ligne d'état remplace le nom tout de suite, entre les flèches ; chaque nouvelle valeur est redessinée
+    const bool changed = s != status || ! statusOn;
+    status = s; statusTime = nowMs(); statusOn = s.isNotEmpty();
     if (changed) askRepaint (geo::presetScreen.expanded (4));
 }
 
@@ -1000,6 +967,7 @@ void SpaceSonarEditor::timerCallback()
 {
     const double t = nowMs();
     if ((void*) getPeer() != lastPeer || t - lastRendererCheck > 1000.0) { useSoftwareRenderer(); hostLock.track (*this); }
+    sizeKeeper.tick (*this, getWidth(), [this] { return sizeWidth (NineHandsWindow::openIndex (JucePlugin_Name, proc.uiSizeIdx.load(), numSizes)); }, [this] (int w) { setWindowWidth (w); });
     // chien de garde : une demande de redessin non servie depuis 1,5 s -> moteur logiciel réappliqué, tout redessiné
     if (repaintAskedMs > 0.0 && t - repaintAskedMs > 1500.0 && isShowing()) { lastPeer = nullptr; useSoftwareRenderer(); repaint(); repaintAskedMs = 0.0; }
 
@@ -1025,7 +993,7 @@ void SpaceSonarEditor::timerCallback()
     {
         lastPresetSerial = ps;
         for (int i = 0; i < params.size() && i < (int) lastVals.size(); ++i) lastVals[(size_t) i] = params[i]->getValue();
-        if (t - statusTime > 150.0) { statusTime = -10.0; statusAlpha = 0.0f; nameAlpha = 1.0f; }   // (sauf message voulu : « SETTINGS A / B »)
+        statusTime = -1.0e9;
         repaint();
     }
     // réglages qui changent (souris, automation, MIDI) -> ligne d'état + redessin
@@ -1063,15 +1031,11 @@ void SpaceSonarEditor::timerCallback()
         if (pi >= 0) showStatus ("CC " + String (ll) + dot + learnName (dynamic_cast<RangedAudioParameter*> (params[pi])));
     }
 
-    // ligne d'état : ~2,5 s après le dernier mouvement, puis fondu vers la barre de presets
-    //   (pas de fondu croise : la ligne d'etat s'efface, puis le nom du preset revient)
+    // ligne d'état : ~2,5 s après le dernier mouvement, puis le nom du preset revient (sans fondu, jamais d'écran vide)
     {
-        float ns = statusAlpha, nn = nameAlpha;
-        if (t - statusTime < 2500.0) { ns = 1.0f; nn = 0.0f; }
-        else if (ns > 0.0f)          ns = jmax (0.0f, ns - 0.11f);
-        else                         nn = jmin (1.0f, nn + 0.2f);
-        if (std::abs (ns - statusAlpha) > 0.001f || std::abs (nn - nameAlpha) > 0.001f)
-        { statusAlpha = ns; nameAlpha = nn; askRepaint (geo::presetScreen.expanded (4)); }
+        const bool on = t - statusTime < 2500.0 && status.isNotEmpty();
+        const auto line = proc.presetLine();
+        if (on != statusOn || line != presetText) { statusOn = on; presetText = line; askRepaint (geo::presetScreen.expanded (4)); }
     }
 
     // VU (aiguille), LED, vumètres

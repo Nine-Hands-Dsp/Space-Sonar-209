@@ -315,9 +315,14 @@ void SpaceSonarProcessor::switchAB (int slot)
     slot = jlimit (0, 1, slot);
     if (slot == abSlot) return;
     abState[abSlot] = savePresetTree();
-    abState[abSlot].setProperty ("name", presetName, nullptr);
+    abState[abSlot].setProperty ("dirty", presetDirty.load(), nullptr);
+    presets.store (abState[abSlot]);                     // chaque réglage retrouve aussi le nom de son preset
     abSlot = slot;
-    if (abState[slot].isValid()) loadPresetTree (abState[slot], abState[slot].getProperty ("name", presetName).toString());
+    if (! abState[slot].isValid()) return;
+    loadPresetTree (abState[slot]);
+    currentPreset = presets.restore (abState[slot], currentPreset.load());
+    presetDirty = (bool) abState[slot].getProperty ("dirty", false);
+    ++presetSerial;
 }
 
 //==============================================================================
@@ -377,7 +382,7 @@ void SpaceSonarProcessor::loadFactoryPreset (int index)
                 if (std::abs (wp->getValue() - v) > 1.0e-6f) wp->setValueNotifyingHost (v);
             }
     currentPreset = index;
-    presetName = fp.name;
+    presets.noteFactory (index);
     presetDirty = false;
     ++presetSerial;
 }
@@ -392,62 +397,42 @@ ValueTree SpaceSonarProcessor::savePresetTree() const
     return t;
 }
 
-void SpaceSonarProcessor::loadPresetTree (const ValueTree& t, const String& name)
+void SpaceSonarProcessor::loadPresetTree (const ValueTree& t)
 {
     for (auto* p : getParameters())
         if (auto* wp = dynamic_cast<AudioProcessorParameterWithID*> (p))
             if (isPresetParam (wp->paramID) && t.hasProperty (wp->paramID))
                 p->setValueNotifyingHost ((float) t[wp->paramID]);
-    presetName = name;
-    currentPreset = -1;
-    presetDirty = false;
-    ++presetSerial;
 }
 
-File SpaceSonarProcessor::userPresetFile (int slot)
+String SpaceSonarProcessor::presetLine() const
 {
-    return File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile (nhd::folderName())
-               .getChildFile (JucePlugin_Name).getChildFile ("User Presets").getChildFile ("User " + String (slot) + ".xml");
+    return presets.line (shownPreset(), (int) factoryPresets().size(), [] (int i) { return String (factoryPresets()[(size_t) i].name); });
 }
 
-String SpaceSonarProcessor::userPresetName (int slot) const
+void SpaceSonarProcessor::writePreset (XmlElement& x) const
 {
-    const auto f = userPresetFile (slot);
-    if (f.existsAsFile())
-        if (auto x = XmlDocument::parse (f))
-            return x->getStringAttribute ("presetName", "User " + String (slot));
-    return {};
+    const auto t = savePresetTree();
+    for (int i = 0; i < t.getNumProperties(); ++i) x.setAttribute (t.getPropertyName (i), (double) t.getProperty (t.getPropertyName (i)));
 }
 
-void SpaceSonarProcessor::saveUserPreset (int slot, const String& name)
+void SpaceSonarProcessor::readPreset (const XmlElement& x)
 {
-    auto t = savePresetTree();
-    t.setProperty ("presetName", name, nullptr);
-    const auto f = userPresetFile (slot);
-    f.getParentDirectory().createDirectory();
-    if (auto x = t.createXml()) x->writeTo (f);
-    presetName = name; currentPreset = -1; presetDirty = false;
-}
-
-void SpaceSonarProcessor::loadUserPreset (int slot)
-{
-    const auto f = userPresetFile (slot);
-    if (auto x = XmlDocument::parse (f))
-    {
-        const auto t = ValueTree::fromXml (*x);
-        loadPresetTree (t, t.getProperty ("presetName", "User " + String (slot)).toString());
-    }
+    const auto before = snapshot();
+    loadPresetTree (ValueTree::fromXml (x));
+    if (snapshot() != before) pushUndo (before);         // UNDO revient aux réglages d'avant le preset
 }
 
 //==============================================================================
 void SpaceSonarProcessor::getStateInformation (MemoryBlock& dest)
 {
     auto state = apvts.copyState();
-    state.setProperty ("uiSize", uiSizeIdx.load(), nullptr);
+    for (auto* old : { "uiSize", "presetName" }) state.removeProperty (old, nullptr);
     state.setProperty ("uiStack", uiStack.load(), nullptr);
     state.setProperty ("glow", glowIdx.load(), nullptr);
     state.setProperty ("preset", currentPreset.load(), nullptr);
-    state.setProperty ("presetName", presetName, nullptr);
+    state.setProperty ("currentPreset", currentPreset.load(), nullptr);
+    presets.store (state);
     state.setProperty ("presetDirty", presetDirty.load(), nullptr);
     String map;
     for (int c = 0; c < 128; ++c)
@@ -465,12 +450,11 @@ void SpaceSonarProcessor::setStateInformation (const void* data, int size)
         auto t = ValueTree::fromXml (*xml);
         if (! t.isValid()) return;
         apvts.replaceState (t);
-        uiSizeIdx     = (int) t.getProperty ("uiSize", -1);
         uiStack       = (bool) t.getProperty ("uiStack", false);
         glowIdx       = (int) t.getProperty ("glow", 2);
-        currentPreset = (int) t.getProperty ("preset", 0);
-        presetName    = t.getProperty ("presetName", "Default").toString();
+        currentPreset = presets.restoreNamed (t, t.getProperty ("presetName", "Default").toString(), (int) factoryPresets().size(), [] (int i) { return String (factoryPresets()[(size_t) i].name); });
         presetDirty   = (bool) t.getProperty ("presetDirty", false);
+        ++presetSerial;
         for (auto& x : ccMap) x = -1;
         for (auto& e : StringArray::fromTokens (t.getProperty ("midiMap").toString(), ";", ""))
         {
